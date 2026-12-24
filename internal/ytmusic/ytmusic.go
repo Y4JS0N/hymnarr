@@ -1,0 +1,157 @@
+// Package ytmusic searches YouTube Music the way its own web page does, with
+// no account. Unlike a plain video search the results name the artists, the
+// album and the length, which is what telling two versions apart needs.
+package ytmusic
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Client struct {
+	HTTP *http.Client
+	Base string // for tests; empty means YouTube Music
+}
+
+type Result struct {
+	ID      string   `json:"id"`
+	Title   string   `json:"title"`
+	Artists []string `json:"artists"`
+	Album   string   `json:"album"`
+	Seconds float64  `json:"seconds"`
+	Video   bool     `json:"video"` // an upload, not a release
+}
+
+// The filters of the page's own Songs and Videos buttons.
+const (
+	Songs  = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
+	Videos = "EgWKAQIQAWoKEAkQChAFEAMQBA=="
+)
+
+func (c *Client) Search(ctx context.Context, query, filter string) ([]Result, error) {
+	base := c.Base
+	if base == "" {
+		base = "https://music.youtube.com"
+	}
+	body, _ := json.Marshal(map[string]any{
+		"context": map[string]any{"client": map[string]any{
+			"clientName": "WEB_REMIX", "clientVersion": version(time.Now()), "hl": "en"}},
+		"query": query, "params": filter,
+	})
+	req, err := http.NewRequestWithContext(ctx, "POST", base+"/youtubei/v1/search?prettyPrint=false", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://music.youtube.com")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, errors.New("cannot reach YouTube Music")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil, fmt.Errorf("YouTube Music answered %d", res.StatusCode)
+	}
+	var tree any
+	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&tree); err != nil {
+		return nil, errors.New("YouTube Music sent something unreadable")
+	}
+	var out []Result
+	walk(tree, func(item map[string]any) {
+		if r, ok := read(item); ok {
+			r.Video = filter == Videos
+			out = append(out, r)
+		}
+	})
+	return out, nil
+}
+
+// version names a build of the web page; it answers 404 to one that never was.
+// The digits around the date are not part of the layout: Go would read them as
+// a month.
+func version(now time.Time) string {
+	return "1." + now.UTC().Format("20060102") + ".01.00"
+}
+
+// walk visits each result row, wherever the page's layout puts it.
+func walk(v any, each func(map[string]any)) {
+	switch x := v.(type) {
+	case []any:
+		for _, e := range x {
+			walk(e, each)
+		}
+	case map[string]any:
+		if row, ok := x["musicResponsiveListItemRenderer"].(map[string]any); ok {
+			each(row)
+			return
+		}
+		for _, e := range x {
+			walk(e, each)
+		}
+	}
+}
+
+func at(v any, path ...any) any {
+	for _, p := range path {
+		switch k := p.(type) {
+		case string:
+			m, _ := v.(map[string]any)
+			v = m[k]
+		case int:
+			l, _ := v.([]any)
+			if k >= len(l) {
+				return nil
+			}
+			v = l[k]
+		}
+	}
+	return v
+}
+
+var length = regexp.MustCompile(`^(?:(\d+):)?(\d{1,2}):(\d{2})$`)
+
+func read(row map[string]any) (Result, bool) {
+	column := func(i int) []any {
+		l, _ := at(row, "flexColumns", i, "musicResponsiveListItemFlexColumnRenderer", "text", "runs").([]any)
+		return l
+	}
+	var r Result
+	for _, run := range column(0) {
+		t, _ := at(run, "text").(string)
+		r.Title += t
+	}
+	r.ID, _ = at(row, "playlistItemData", "videoId").(string)
+	var loose []string
+	for _, run := range column(1) {
+		text, _ := at(run, "text").(string)
+		kind, _ := at(run, "navigationEndpoint", "browseEndpoint", "browseEndpointContextSupportedConfigs", "browseEndpointContextMusicConfig", "pageType").(string)
+		m := length.FindStringSubmatch(text)
+		switch {
+		case m != nil:
+			h, _ := strconv.Atoi("0" + m[1])
+			min, _ := strconv.Atoi(m[2])
+			s, _ := strconv.Atoi(m[3])
+			r.Seconds = float64(h*3600 + min*60 + s)
+		case kind == "MUSIC_PAGE_TYPE_ALBUM":
+			r.Album = text
+		case kind == "MUSIC_PAGE_TYPE_ARTIST" || kind == "MUSIC_PAGE_TYPE_USER_CHANNEL":
+			r.Artists = append(r.Artists, text)
+		case strings.Trim(text, " •,&") != "" && text != "Song" && text != "Video":
+			loose = append(loose, text)
+		}
+	}
+	if len(r.Artists) == 0 && len(loose) > 0 {
+		r.Artists = loose[:1] // small artists have no page to link to
+	}
+	return r, r.ID != "" && r.Title != "" && r.Seconds > 0
+}
