@@ -11,7 +11,7 @@ FROM denoland/deno:bin AS deno
 # Debian, not Alpine: deno needs glibc
 FROM python:3.13-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/* \
- && pip install --no-cache-dir "yt-dlp[default]" mutagen
+ && pip install --no-cache-dir "yt-dlp[default,curl-cffi]" mutagen
 # yt-dlp needs a JavaScript runtime for YouTube; deno runs it without file or network access
 COPY --from=deno /deno /usr/local/bin/deno
 COPY --from=build /helper /usr/local/bin/helper
