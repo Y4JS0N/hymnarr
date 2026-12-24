@@ -26,6 +26,10 @@ tags = {
     "R128_TRACK_GAIN": round(job["gain"] * 256),
     "SOURCE": job["source"],
 }
+# Players split words at "$", so "soho bani" would never find "$OHO BANI"
+if "$" in tags["ARTIST"] + tags["ALBUMARTIST"]:
+    tags["ARTISTSORT"] = tags["ARTIST"].replace("$", "S")
+    tags["ALBUMARTISTSORT"] = tags["ALBUMARTIST"].replace("$", "S")
 for key, value in tags.items():
     if value or key == "R128_TRACK_GAIN":
         song[key] = [str(v) for v in value] if isinstance(value, list) else str(value)

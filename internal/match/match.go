@@ -293,3 +293,15 @@ func ratio(a, b string) float64 {
 	}
 	return 1 - float64(row[len(y)])/float64(max(len(x), len(y)))
 }
+
+// Fold reduces a name to its letters and digits, without case or accents, so
+// two spellings of it can be compared.
+func Fold(s string) string { return fold(s) }
+
+// IsVersion says whether the text names a version of a song, such as
+// "Leo Walt Remix" or "slowed".
+func IsVersion(s string) bool { return kinds(s) != nil }
+
+// IsNoise says whether the text of a bracket says nothing about the song,
+// such as "Official Video".
+func IsNoise(s string) bool { return noise.MatchString(s) }

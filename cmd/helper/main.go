@@ -9,41 +9,81 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
 )
 
 func main() {
-	if len(os.Args) != 4 || os.Args[1] != "get" {
-		fmt.Fprintln(os.Stderr, "usage: helper get <spotify link> <folder>")
-		os.Exit(2)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	client := &http.Client{Timeout: 30 * time.Second}
-	sp := &spotify.Client{ID: os.Getenv("SPOTIFY_CLIENT_ID"), Secret: os.Getenv("SPOTIFY_CLIENT_SECRET"), HTTP: client}
-	g := &fetch.Getter{HTTP: client, Search: &ytmusic.Client{HTTP: client}, Tagger: "/usr/local/lib/tag.py"}
-	list, err := sp.Read(ctx, os.Args[2])
-	if err != nil {
+	if err := command(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	failed := false
-	for _, t := range list.Tracks {
-		r, err := g.Get(ctx, t, os.Args[3])
-		line := map[string]any{"song": t.Title, "artists": t.Artists, "report": r}
+}
+
+func command(ctx context.Context, args []string) error {
+	known := upload.NewArtists(nil)
+	if file := os.Getenv("ARTISTS_FILE"); file != "" {
+		b, err := os.ReadFile(file)
 		if err != nil {
-			failed = true
+			return err
+		}
+		known = upload.NewArtists(strings.Split(string(b), "\n"))
+	}
+	switch {
+	case len(args) == 2 && args[0] == "read":
+		l, err := upload.Read(ctx, args[1], known)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(l)
+	case len(args) == 3 && args[0] == "get":
+		return get(ctx, args[1], args[2], known)
+	}
+	return fmt.Errorf("usage: helper read <link> | helper get <link> <folder>")
+}
+
+func get(ctx context.Context, link, dir string, known upload.Artists) error {
+	client := &http.Client{Timeout: 30 * time.Second}
+	g := &fetch.Getter{HTTP: client, Search: &ytmusic.Client{HTTP: client}, Tagger: "/usr/local/lib/tag.py"}
+	failed := 0
+	say := func(song, r any, err error) {
+		line := map[string]any{"song": song, "report": r}
+		if err != nil {
+			failed++
 			line["error"] = err.Error()
 		}
-		b, _ := json.Marshal(line)
-		fmt.Println(string(b))
+		_ = json.NewEncoder(os.Stdout).Encode(line)
 	}
-	if failed {
-		os.Exit(1)
+	if _, ok := upload.Parse(link); ok {
+		l, err := upload.Read(ctx, link, known)
+		if err != nil {
+			return err
+		}
+		for _, t := range l.Tracks {
+			t, r, err := g.GetUpload(ctx, t, false, known, dir)
+			say(t, r, err)
+		}
+	} else {
+		sp := &spotify.Client{ID: os.Getenv("SPOTIFY_CLIENT_ID"), Secret: os.Getenv("SPOTIFY_CLIENT_SECRET"), HTTP: client}
+		l, err := sp.Read(ctx, link)
+		if err != nil {
+			return err
+		}
+		for _, t := range l.Tracks {
+			r, err := g.Get(ctx, t, dir)
+			say(t, r, err)
+		}
 	}
+	if failed > 0 {
+		return fmt.Errorf("%d songs failed", failed)
+	}
+	return nil
 }

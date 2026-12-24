@@ -18,6 +18,8 @@ import (
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
 )
 
 // Getter downloads songs with yt-dlp and ffmpeg, which must be on the PATH.
@@ -50,24 +52,77 @@ func (g *Getter) Get(ctx context.Context, t spotify.Track, dir string) (Report, 
 	if !videoID.MatchString(found.ID) {
 		return r, errors.New("YouTube gave an unusable video id")
 	}
+	link := "https://music.youtube.com/watch?v=" + found.ID
+	return g.finish(ctx, r, dir, link, func(string) (spotify.Track, float64, error) { return t, found.Seconds, nil })
+}
+
+// GetUpload downloads exactly the upload behind the link and never looks for
+// another one: someone chose this remix. Unless a person has already said what
+// the song is, its names are read again from the upload's full details, which
+// say more than a playlist does.
+func (g *Getter) GetUpload(ctx context.Context, t upload.Track, checked bool, known upload.Artists, dir string) (upload.Track, Report, error) {
+	link, ok := upload.Parse(t.Link)
+	if !ok {
+		return t, Report{}, errors.New("not a link to an upload")
+	}
+	r, err := g.finish(ctx, Report{}, dir, link, func(work string) (spotify.Track, float64, error) {
+		data, err := os.ReadFile(filepath.Join(work, "song.info.json"))
+		if err != nil {
+			return t.Track, 0, err
+		}
+		full, err := upload.One(data, known)
+		if err != nil {
+			return t.Track, 0, err
+		}
+		switch {
+		case checked:
+			if t.Cover == "" {
+				t.Cover = full.Cover
+			}
+			if t.Date == "" {
+				t.Date = full.Date
+			}
+		default:
+			if t.Number > 0 && t.Album != "" { // the place on the album it was read from
+				full.Album, full.Number = t.Album, t.Number
+			}
+			t = full
+		}
+		t.Seconds = full.Seconds
+		return t.Track, full.Seconds, nil
+	})
+	r.Source = Found{Result: ytmusic.Result{ID: t.ID, Title: t.Upload, Artists: []string{t.Uploader}, Seconds: t.Seconds, Video: true}, Score: 1}
+	return t, r, err
+}
+
+// finish downloads the link, checks the sound and files it. describe names the
+// song once the download is there, and says how long it must be.
+func (g *Getter) finish(ctx context.Context, r Report, dir, link string, describe func(work string) (spotify.Track, float64, error)) (Report, error) {
 	work, err := os.MkdirTemp(dir, ".get-")
 	if err != nil {
 		return r, err
 	}
 	defer os.RemoveAll(work)
 	if _, err := run(ctx, "yt-dlp", "--ignore-config", "--no-playlist", "--no-progress", "--quiet", "--no-warnings",
-		"-f", "bestaudio[acodec=opus]/bestaudio", "-x", "--audio-format", "opus",
-		"-o", filepath.Join(work, "song.%(ext)s"), "https://music.youtube.com/watch?v="+found.ID); err != nil {
+		"-f", "bestaudio[acodec=opus]/bestaudio", "-x", "--audio-format", "opus", "--write-info-json",
+		"-o", filepath.Join(work, "song.%(ext)s"), "--", link); err != nil {
 		return r, fmt.Errorf("download: %w", err)
+	}
+	t, expected, err := describe(work)
+	if err != nil {
+		return r, fmt.Errorf("details: %w", err)
+	}
+	if strings.TrimSpace(t.Title) == "" || len(t.Artists) == 0 {
+		return r, errors.New("the song has no title or no artist")
 	}
 	song := filepath.Join(work, "song.opus")
 	seconds, err := duration(ctx, song)
 	if err != nil {
 		return r, fmt.Errorf("the download is not playable audio: %w", err)
 	}
-	// YouTube sometimes serves a cut or a preview. The search promised a length.
-	if math.Abs(seconds-found.Seconds) > 5 {
-		return r, fmt.Errorf("the download is %.0f seconds long, expected %.0f", seconds, found.Seconds)
+	// YouTube sometimes serves a cut or a preview. The site promised a length.
+	if math.Abs(seconds-expected) > 5 {
+		return r, fmt.Errorf("the download is %.0f seconds long, expected %.0f", seconds, expected)
 	}
 	if r.Gain, err = gain(ctx, song); err != nil {
 		return r, fmt.Errorf("volume: %w", err)
@@ -75,7 +130,7 @@ func (g *Getter) Get(ctx context.Context, t spotify.Track, dir string) (Report, 
 	cover := ""
 	if t.Cover != "" {
 		cover = filepath.Join(work, "cover.jpg")
-		if err := g.save(ctx, t.Cover, cover); err != nil {
+		if err := g.cover(ctx, t.Cover, cover); err != nil {
 			cover = ""
 			r.Notes = append(r.Notes, "no cover: "+err.Error())
 		}
@@ -85,17 +140,29 @@ func (g *Getter) Get(ctx context.Context, t spotify.Track, dir string) (Report, 
 		r.Notes = append(r.Notes, "no lyrics: "+err.Error())
 	}
 	r.Lyrics = kind
-	job, _ := json.Marshal(map[string]any{"file": song, "cover": cover, "lyrics": text, "gain": r.Gain,
-		"source": "https://music.youtube.com/watch?v=" + found.ID, "track": t})
+	job, _ := json.Marshal(map[string]any{"file": song, "cover": cover, "lyrics": text, "gain": r.Gain, "source": link, "track": t})
 	if _, err := run(ctx, "python3", g.Tagger, string(job)); err != nil {
 		return r, fmt.Errorf("tags: %w", err)
 	}
 	r.Path = filepath.Join(dir, FileName(strings.Join(t.Artists, ", ")+" - "+t.Title)+".opus")
 	// Link fails when the name is taken, so an older file is never replaced.
 	if err := os.Link(song, r.Path); err != nil {
+		r.Path = ""
 		return r, errors.New("a file with this name is already there")
 	}
 	return r, nil
+}
+
+// cover saves a picture as a square JPEG. Video pictures are wide: the middle
+// is the album art on releases, and the subject on most others.
+func (g *Getter) cover(ctx context.Context, from, to string) error {
+	raw := to + ".raw"
+	if err := g.save(ctx, from, raw); err != nil {
+		return err
+	}
+	_, err := run(ctx, "ffmpeg", "-nostdin", "-v", "error", "-i", raw, "-frames:v", "1",
+		"-vf", "crop='min(iw,ih)':'min(iw,ih)',scale='min(1000,iw)':-1", "-q:v", "3", to)
+	return err
 }
 
 var unsafe = regexp.MustCompile(`[\\/<>:"?*|\x00-\x1f]`)
