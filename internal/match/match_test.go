@@ -1,0 +1,53 @@
+package match
+
+import "testing"
+
+func TestScore(t *testing.T) {
+	s := func(sec float64, title string, artists ...string) Song {
+		return Song{Title: title, Artists: artists, Seconds: sec}
+	}
+	for _, c := range []struct {
+		name       string
+		want, have Song
+		same       bool
+	}{
+		{"exact", s(200, "Hello", "Adele"), s(201, "Hello", "Adele"), true},
+		{"feature in title", s(0, "Everyday (feat. Rod Stewart & Miguel)", "A$AP Rocky"), s(0, "Everyday", "ASAP Rocky"), true},
+		{"remaster is the same song", s(0, "Heroes - 2017 Remaster", "David Bowie"), s(0, "Heroes", "David Bowie"), true},
+		{"youtube upload", s(214, "Blinding Lights", "The Weeknd"), s(216, "The Weeknd - Blinding Lights (Official Audio)", "TheWeekndVEVO"), true},
+		{"cyrillic is not dropped", s(0, "Бумеранг", "Второй Ка"), s(0, "Бумеранг", "Второй Ка"), true},
+		{"cyrillic differs", s(0, "Хулиган", "Второй Ка"), s(0, "Бумеранг", "Второй Ка"), false},
+		{"accents", s(0, "Déjà Vu", "Beyoncé"), s(0, "Deja Vu", "Beyonce"), true},
+		{"remix is not the original", s(0, "Traurig - DSTRCT7 Remix", "Aditotoro"), s(0, "Traurig", "Aditotoro"), false},
+		{"original is not the remix", s(0, "Traurig", "Aditotoro"), s(0, "Traurig (DSTRCT7 Remix)", "Aditotoro"), false},
+		{"same remix", s(0, "Traurig - DSTRCT7 Remix", "Aditotoro"), s(0, "Traurig (DSTRCT7 Remix)", "Aditotoro"), true},
+		{"two remixes", s(0, "Stay - Tiesto Remix", "Rihanna"), s(0, "Stay (Branchez Bootleg Remix)", "Rihanna"), false},
+		{"sped up", s(0, "METAMORPHOSIS - Sped Up", "INTERWORLD"), s(0, "METAMORPHOSIS", "INTERWORLD"), false},
+		{"live album name is fine", s(0, "Live Forever", "Oasis"), s(0, "Live Forever", "Oasis"), true},
+		{"live take", s(0, "Wonderwall", "Oasis"), s(0, "Wonderwall (Live at Knebworth)", "Oasis"), false},
+		{"other artist", s(0, "Kids", "Old Jim"), s(0, "Kids", "MGMT"), false},
+		{"length far off", s(200, "Ghost", "Dead X"), s(3600, "Ghost", "Dead X"), false},
+		{"numbered songs", s(219, "Cypher26", "Jule X"), s(242, "Cypher25", "Jule X"), false},
+		{"sequel", s(137, "METAMORPHOSIS 2", "INTERWORLD"), s(142, "METAMORPHOSIS", "INTERWORLD"), false},
+		{"title of signs only", s(148, "✈", "Janus"), s(143, "Hammer", "Janus"), false},
+		{"isrc wins", Song{Title: "A", ISRC: "USUM71703861"}, Song{Title: "B", ISRC: "usum71703861"}, true},
+	} {
+		got := Score(c.want, c.have)
+		if (got >= Accept) != c.same {
+			t.Errorf("%s: score %.2f, want same=%v", c.name, got, c.same)
+		}
+	}
+}
+
+func TestBest(t *testing.T) {
+	library := []Prepared{
+		Prepare(Song{Title: "Traurig (DSTRCT7 Remix)", Artists: []string{"Aditotoro"}}),
+		Prepare(Song{Title: "Traurig", Artists: []string{"Aditotoro"}}),
+	}
+	if i, _ := Best(Song{Title: "Traurig", Artists: []string{"Aditotoro"}}, library); i != 1 {
+		t.Errorf("got %d, want the original at 1", i)
+	}
+	if i, _ := Best(Song{Title: "Froh", Artists: []string{"Aditotoro"}}, library); i != -1 {
+		t.Errorf("got %d, want none", i)
+	}
+}
