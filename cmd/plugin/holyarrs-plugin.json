@@ -21,5 +21,11 @@
     "hosts": [],
     "folders": [{ "name": "desk", "mode": "read_write", "why": "To pass your wishes to the helper and show how it is doing.", "required": true }],
     "actions": ["pages.add"]
-  }
+  },
+  "settings": [
+    { "key": "proxy", "label": "Proxy", "type": "secret", "help": "Empty connects directly. To use one, such as a VPN's: http://host:8888 or socks5://user:password@host:1080" },
+    { "key": "limit", "label": "Songs per sync", "type": "number", "default": 30, "help": "The most downloads in one sync. 0 means no limit." },
+    { "key": "pause", "label": "Pause between songs (seconds)", "type": "number", "default": 20, "help": "A longer pause makes it less likely that YouTube refuses." },
+    { "key": "hours", "label": "Sync every (hours)", "type": "number", "default": 24 }
+  ]
 }

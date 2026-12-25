@@ -36,7 +36,8 @@ type Status struct {
 	Next    time.Time         `json:"next,omitzero"`
 	Refused bool              `json:"refused,omitempty"` // YouTube takes the helper for a robot
 	Error   string            `json:"error,omitempty"`
-	Spotify bool              `json:"spotify"` // it has a key for Spotify
+	Proxy   bool              `json:"proxy,omitempty"` // it goes through a proxy
+	Spotify bool              `json:"spotify"`         // it has a key for Spotify
 	Lists   []List            `json:"lists"`
 	Songs   []Song            `json:"songs"`
 	Filed   []Song            `json:"filed"`   // the newest in the library
@@ -118,11 +119,50 @@ func (s *Status) Describe(st *playlist.State) {
 	s.Filed = kept
 }
 
+// Settings are what the owner chose on the Plugins page.
+type Settings struct {
+	Proxy string `json:"proxy"` // empty for a straight connection
+	Limit int    `json:"limit"` // the most downloads in one run, 0 for no limit
+	Pause int    `json:"pause"` // seconds between two downloads
+	Hours int    `json:"hours"` // between two runs
+}
+
+// SaveSettings is for the plugin. The file may hold a password, so only its
+// owner may read it.
+func SaveSettings(dir string, s Settings) error {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, settingsFile)
+	if old, err := os.ReadFile(path); err == nil && string(old) == string(b) {
+		return nil
+	}
+	return library.ReplaceMode(path, b, 0o600)
+}
+
+// ReadSettings is for the helper. found is false when no plugin ever saved any.
+func ReadSettings(dir string) (s Settings, found bool, err error) {
+	b, err := os.ReadFile(filepath.Join(dir, settingsFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, false, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &s)
+	}
+	if err != nil {
+		return s, false, errors.New("the settings cannot be read")
+	}
+	s.Limit, s.Pause, s.Hours = max(s.Limit, 0), min(max(s.Pause, 0), 3600), max(s.Hours, 1)
+	return s, true, nil
+}
+
 const (
-	statusFile = "status.json"
-	notes      = "notes"
-	noteMax    = 16 << 10
-	statusMax  = 16 << 20
+	settingsFile = "settings.json"
+	statusFile   = "status.json"
+	notes        = "notes"
+	noteMax      = 16 << 10
+	statusMax    = 16 << 20
 )
 
 // Publish writes the status for the page.

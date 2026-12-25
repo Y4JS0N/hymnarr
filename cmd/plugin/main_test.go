@@ -116,3 +116,22 @@ func TestServe(t *testing.T) {
 		t.Errorf("the page was declared %d times", puts)
 	}
 }
+
+func TestSettings(t *testing.T) {
+	env := map[string]string{"PROXY": " http://vpn:8888 ", "LIMIT": "5", "PAUSE": "x"}
+	get := func(k string) (string, bool) {
+		v, ok := env[strings.TrimPrefix(k, "HOLYARRS_PLUGIN_SETTING_")]
+		return v, ok
+	}
+	if s := settings(get); s != (desk.Settings{Proxy: "http://vpn:8888", Limit: 5, Pause: 20, Hours: 24}) {
+		t.Errorf("%+v", s)
+	}
+	env["PROXY"] = ""
+	if s := settings(get); s.Proxy != "" {
+		t.Errorf("%+v", s)
+	}
+	delete(env, "PROXY") // HolyArrs could not open it
+	if s := settings(get); s.Proxy == "" {
+		t.Error("a lost proxy must not become a straight connection")
+	}
+}

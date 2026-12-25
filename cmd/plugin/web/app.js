@@ -130,8 +130,9 @@ function head() {
   else if (s) {
     text = s.running ? doing(s.doing) : s.last ? W.idle(ago(s.last), ago(s.next)) : W.never;
     if (s.refused) alarm = W.refused;
-    else if (s.error) alarm = W.trouble(s.error);
+    else if (s.error) alarm = W.errors[s.error] || W.trouble(s.error);
     else if (!s.spotify) alarm = W.noSpotify;
+    if (s.proxy && !s.running) text += ` ${W.proxy}`;
   }
   $('state').textContent = text;
   $('alarm').textContent = alarm;

@@ -78,3 +78,27 @@ func TestDescribe(t *testing.T) {
 		t.Errorf("filed %+v", s.Filed)
 	}
 }
+
+func TestSettings(t *testing.T) {
+	dir := t.TempDir()
+	if _, found, err := ReadSettings(dir); found || err != nil {
+		t.Fatal(found, err)
+	}
+	if err := SaveSettings(dir, Settings{Proxy: "http://p:1", Limit: -1, Pause: 99999}); err != nil {
+		t.Fatal(err)
+	}
+	s, found, err := ReadSettings(dir)
+	if !found || err != nil || s != (Settings{Proxy: "http://p:1", Pause: 3600, Hours: 1}) {
+		t.Errorf("%+v %v %v", s, found, err)
+	}
+	path := filepath.Join(dir, settingsFile)
+	if i, err := os.Stat(path); err != nil || i.Mode().Perm() != 0o600 {
+		t.Error("others can read the password")
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ReadSettings(dir); err == nil {
+		t.Error("damaged settings were taken")
+	}
+}

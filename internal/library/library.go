@@ -298,14 +298,17 @@ func Save(path string, v any) error {
 }
 
 // Replace writes a whole file at once.
-func Replace(path string, b []byte) error {
+func Replace(path string, b []byte) error { return ReplaceMode(path, b, 0o644) }
+
+// ReplaceMode is Replace for a file with other permissions.
+func ReplaceMode(path string, b []byte, mode fs.FileMode) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".new-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(b)
-	if err := errors.Join(err, f.Chmod(0o644), f.Sync(), f.Close()); err != nil {
+	if err := errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(f.Name(), path)

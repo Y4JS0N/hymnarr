@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
 )
 
@@ -108,6 +109,7 @@ func Read(ctx context.Context, link string, known Artists) (List, error) {
 	}
 	cmd := exec.CommandContext(ctx, "yt-dlp", "--ignore-config", "--no-playlist", "--flat-playlist", "--no-progress",
 		"--quiet", "--no-warnings", "-J", "--", clean)
+	cmd.Env = route.Env()
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -34,6 +34,14 @@ For Spotify links, make an app at [developer.spotify.com](https://developer.spot
 
 Then build the plugin with `CGO_ENABLED=0 go build -o plugin ./cmd/plugin`, put it with `cmd/plugin/holyarrs-plugin.json` into `<config>/plugins/_dev/music-links/`, turn on developer mode on the Plugins page, install it and choose `/desk` as its folder.
 
+## Connection and pace
+
+The plugin's settings in HolyArrs decide how the helper reaches the internet. It connects **directly** unless you enter a **proxy** (`http://` or `socks5://`), such as the one of a VPN container. With a proxy set, everything the helper does goes through it, and it stops rather than connect without it. You can also put the whole helper into a VPN container's network with `network_mode: container:<name>` and leave the proxy empty.
+
+YouTube refuses many VPN addresses, and any address that asks too fast. The settings for songs per sync, the pause between songs and the time between syncs keep it slow.
+
+## Options
+
 `helper serve -h` lists every option, such as `-every`, `-limit`, `-dry`, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp.
 
 ## Development

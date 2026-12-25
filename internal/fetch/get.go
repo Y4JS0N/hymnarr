@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
@@ -219,6 +220,7 @@ func FileName(s string) string {
 
 func run(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = route.Env()
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

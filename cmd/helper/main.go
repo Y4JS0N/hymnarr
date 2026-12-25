@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
@@ -55,7 +55,7 @@ func command(ctx context.Context, args []string) error {
 }
 
 func tools() (*fetch.Getter, *spotify.Client) {
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := route.Client(30 * time.Second)
 	return &fetch.Getter{HTTP: client, Search: &ytmusic.Client{HTTP: client}, Tagger: "/usr/local/lib/tag.py"},
 		&spotify.Client{ID: os.Getenv("SPOTIFY_CLIENT_ID"), Secret: os.Getenv("SPOTIFY_CLIENT_SECRET"), HTTP: client}
 }

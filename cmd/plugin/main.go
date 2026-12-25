@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -42,7 +43,32 @@ func main() {
 	if p.target == "" || p.token == "" {
 		log.Fatal("this program is started by HolyArrs, as a plugin")
 	}
+	if p.desk != "" {
+		if err := desk.SaveSettings(p.desk, settings(os.LookupEnv)); err != nil {
+			log.Printf("the helper did not get the settings: %v", err)
+		}
+	}
 	p.serve(ctx)
+}
+
+// settings reads what the owner set. HolyArrs starts the plugin again after
+// every change, so once is enough.
+func settings(env func(string) (string, bool)) desk.Settings {
+	number := func(key string, fallback int) int {
+		text, _ := env("HOLYARRS_PLUGIN_SETTING_" + key)
+		n, err := strconv.Atoi(strings.TrimSpace(text))
+		if err != nil {
+			return fallback
+		}
+		return n
+	}
+	proxy, known := env("HOLYARRS_PLUGIN_SETTING_PROXY")
+	if proxy = strings.TrimSpace(proxy); !known {
+		// HolyArrs could not open it. The helper refuses this rather than go
+		// out without the proxy the owner wanted.
+		proxy = "unreadable"
+	}
+	return desk.Settings{Proxy: proxy, Limit: number("LIMIT", 30), Pause: number("PAUSE", 20), Hours: number("HOURS", 24)}
 }
 
 type plugin struct {

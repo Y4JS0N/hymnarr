@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"hash/fnv"
 	"os"
+	"strings"
 	"time"
 
 	"encoding/json"
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/desk"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 )
 
@@ -39,6 +41,11 @@ type server struct {
 	force   bool     // a person asked for a full run
 	scanned time.Time
 	refused time.Time
+	pause   time.Duration // between two downloads
+	got     time.Time     // when the last download began
+	start   desk.Settings // from the command line, used until the plugin saves its own
+	now     desk.Settings // in use
+	bad     error         // why the settings cannot be used; nothing goes out until they can
 }
 
 func serve(ctx context.Context, args []string, known upload.Artists) error {
@@ -61,12 +68,8 @@ func serve(ctx context.Context, args []string, known upload.Artists) error {
 	}
 	v.Syncer = s
 	v.Join(sources)
-	v.Between = func(doing string) bool {
-		v.status.Doing = doing
-		v.notes(ctx)
-		v.publish()
-		return v.again || v.force || ctx.Err() != nil
-	}
+	v.start = desk.Settings{Limit: v.limit, Hours: int(v.every.Hours())}
+	v.Between = func(doing string) bool { return v.between(ctx, doing) }
 	v.status.Spotify = os.Getenv("SPOTIFY_CLIENT_ID") != ""
 	v.status.Answers = map[string]string{}
 	for ctx.Err() == nil {
@@ -77,10 +80,61 @@ func serve(ctx context.Context, args []string, known upload.Artists) error {
 	return desk.Publish(v.desk, &v.status)
 }
 
+// between runs before each step of a sync and says whether to end it.
+func (v *server) between(ctx context.Context, doing string) bool {
+	v.status.Doing = doing
+	loading := strings.HasPrefix(doing, "get ")
+	for first := true; ; first = false {
+		changed := v.settings()
+		if v.notes(ctx) || changed || first || time.Since(v.status.Alive) > beat {
+			v.publish()
+		}
+		if v.again || v.force || v.bad != nil || ctx.Err() != nil {
+			return true
+		}
+		if !loading || time.Since(v.got) >= v.pause {
+			break
+		}
+		time.Sleep(look)
+	}
+	if loading {
+		v.got = time.Now()
+	}
+	return false
+}
+
+// settings takes over what the owner chose and says whether it changed.
+func (v *server) settings() bool {
+	s, found, err := desk.ReadSettings(v.desk)
+	if err == nil && !found {
+		s = v.start
+	}
+	if err == nil {
+		err = route.Use(s.Proxy)
+	}
+	if err != nil {
+		changed := v.bad == nil
+		v.bad = err
+		return changed
+	}
+	changed := v.bad != nil || v.status.Proxy != (s.Proxy != "") || s != v.now
+	v.bad, v.now, v.status.Proxy = nil, s, s.Proxy != ""
+	v.Limit, v.pause, v.every = s.Limit, time.Duration(s.Pause)*time.Second, time.Duration(s.Hours)*time.Hour
+	return changed
+}
+
 // run does one run and settles when the next one is.
 func (v *server) run(ctx context.Context) {
 	force := v.force
 	v.again, v.force = false, false
+	v.settings()
+	if v.bad != nil {
+		// Not even a playlist is read: it would show the address the proxy hides.
+		v.status.Running, v.status.Doing, v.status.Error = false, "", v.bad.Error()
+		v.status.Next = time.Now().Add(mend)
+		v.publish()
+		return
+	}
 	v.Fresh, v.Hold = recent, nil
 	if force {
 		v.Fresh = 0
@@ -94,7 +148,8 @@ func (v *server) run(ctx context.Context) {
 		return
 	}
 	if errors.Is(err, playlist.ErrStopped) {
-		return // wait sees at once that there is more to do
+		v.status.Next = time.Time{} // go on at once
+		return
 	}
 	v.status.Running, v.status.Doing, v.status.Last = false, "", time.Now()
 	next := v.every
@@ -147,7 +202,13 @@ func (v *server) wait(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		if v.notes(ctx) || time.Since(v.status.Alive) > beat {
+		proxy, bad := v.now.Proxy, v.bad != nil
+		changed := v.settings()
+		if v.now.Proxy != proxy || bad != (v.bad != nil) {
+			// Another way to the internet is worth another try.
+			v.refused, v.again = time.Time{}, true
+		}
+		if v.notes(ctx) || changed || time.Since(v.status.Alive) > beat {
 			v.publish()
 		}
 	}
