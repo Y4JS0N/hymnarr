@@ -424,6 +424,7 @@ func (s *Syncer) get(ctx context.Context, x *Song) error {
 	case errors.Is(err, fetch.ErrNoMatch):
 		// Someone may upload it later.
 		x.State, x.Next = NoMatch, s.Now().Add(7*24*time.Hour)
+		x.Offer = nil
 		if r.Source.ID != "" {
 			x.Offer = &r.Source.Result
 		}

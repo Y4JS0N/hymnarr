@@ -2,11 +2,14 @@ package ytmusic
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 )
 
 func TestSearchReadsRows(t *testing.T) {
@@ -35,6 +38,32 @@ func TestSearchReadsRows(t *testing.T) {
 	}
 	if g := got[1]; g.Artists[0] != "Small Band" || g.Seconds != 3605 {
 		t.Errorf("%+v", g)
+	}
+}
+
+func TestReleaseReadsLengths(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/youtubei/v1/browse" {
+			t.Error(r.URL.Path)
+		}
+		fmt.Fprint(w, `{"rows":[{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"one"},
+			"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Sonnentanz"}]}}},
+				{"musicResponsiveListItemFlexColumnRenderer":{"text":{}}},
+				{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"4.8K plays"}]}}}],
+			"fixedColumns":[{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":"1:50"}]}}}]}}]}`)
+	}))
+	defer s.Close()
+	got, err := (&Client{HTTP: s.Client(), Base: s.URL}).Release(context.Background(), Result{Release: "x", Album: "Single", Artists: []string{"Mariah Vale"}})
+	if err != nil || len(got) != 1 || got[0].Seconds != 110 || got[0].Artists[0] != "Mariah Vale" || got[0].Album != "Single" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestRefused(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(403) }))
+	defer s.Close()
+	if _, err := (&Client{HTTP: s.Client(), Base: s.URL}).Search(context.Background(), "x", Songs); !errors.Is(err, upload.ErrRefused) {
+		t.Error(err)
 	}
 }
 

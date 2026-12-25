@@ -52,7 +52,7 @@ var versions = []struct {
 // that is not a letter or digit in any alphabet.
 func Fold(s string) string {
 	var b strings.Builder
-	for _, r := range strings.ToLower(s) {
+	for _, r := range strings.ToLower(plain(s)) {
 		if r == '$' {
 			r = 's'
 		}
@@ -63,6 +63,24 @@ func Fold(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// plain turns the bold and slanted letters people paste into titles, such as
+// 𝐒𝐩𝐞𝐞𝐝 𝐮𝐩, into ordinary ones. They are 13 alphabets in a row in Unicode.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 0x1D400 && r <= 0x1D6A3:
+			if n := (r - 0x1D400) % 52; n < 26 {
+				return 'A' + n
+			} else {
+				return 'a' + n - 26
+			}
+		case r >= 0x1D7CE && r <= 0x1D7FF:
+			return '0' + (r-0x1D7CE)%10
+		}
+		return r
+	}, s)
 }
 
 var accents = func() map[rune]string {
@@ -145,6 +163,7 @@ type Prepared struct {
 }
 
 func Prepare(s Song) Prepared {
+	s.Title = plain(s.Title)
 	p := Prepared{Song: s, title: parse(s.Title), raw: Fold(s.Title)}
 	for _, a := range s.Artists {
 		p.artists = append(p.artists, Fold(a))
@@ -166,16 +185,7 @@ func (want Prepared) Score(have Prepared) float64 {
 		return 0.4 * artist
 	}
 	w, h := want.title, have.title
-	// YouTube uploads often read "Artist - Title".
-	title := titleScore(w, h)
-	for _, f := range want.artists {
-		if f != "" && strings.HasPrefix(h.name, f) {
-			cut := h
-			cut.name = strings.TrimPrefix(h.name, f)
-			cut.full = cut.name + cut.note
-			title = max(title, titleScore(w, cut))
-		}
-	}
+	title := want.titleScore(have)
 	// "Song (Lyric Video) made for the cinema": the same artist, the same length
 	// to the second and the whole name in front leave no doubt.
 	if artist >= 0.95 && len(w.name) >= 6 && strings.HasPrefix(h.name, w.name) && digits(w.name) == digits(h.name) &&
@@ -204,6 +214,56 @@ func (want Prepared) Score(have Prepared) float64 {
 		}
 	}
 	return max(s, 0)
+}
+
+// titleScore compares the titles. YouTube uploads often read "Artist - Title".
+func (want Prepared) titleScore(have Prepared) float64 {
+	w, h := want.title, have.title
+	title := titleScore(w, h)
+	for _, f := range want.artists {
+		if f != "" && strings.HasPrefix(h.name, f) {
+			cut := h
+			cut.name = strings.TrimPrefix(h.name, f)
+			cut.full = cut.name + cut.note
+			title = max(title, titleScore(w, cut))
+		}
+	}
+	return title
+}
+
+// Near says how much sense it makes to ask a person whether have is the wanted
+// song, from 0, not at all, to 1. Unlike Score it lets the title and the length
+// lead: a stranger's upload of the song is worth a question, another song of
+// the same artist is not.
+func (want Prepared) Near(have Prepared) float64 {
+	w, h := want.title, have.title
+	off := math.Inf(1)
+	if want.Seconds > 0 && have.Seconds > 0 {
+		off = math.Abs(want.Seconds - have.Seconds)
+	}
+	title, artist := want.titleScore(have), artistScore(want.artists, have)
+	if off <= 2 && min(len(w.name), len(h.name)) >= 5 && digits(w.name) == digits(h.name) &&
+		(strings.HasPrefix(h.name, w.name) || strings.HasPrefix(w.name, h.name)) {
+		title = max(title, 0.8)
+	}
+	if !(title >= 0.6 && off <= 3 || title >= 0.85 && artist >= 0.5 && off <= 30) {
+		return 0
+	}
+	s := 0.6*title + 0.2*artist
+	if off <= 3 {
+		s += 0.2
+	}
+	if !slices.Equal(w.versions, h.versions) {
+		s -= 0.2
+	}
+	return s
+}
+
+// Sibling says whether have is another version of the wanted song by the same
+// artist, such as its sped up one.
+func (want Prepared) Sibling(have Prepared) bool {
+	return want.title.name == have.title.name && !slices.Equal(want.title.versions, have.title.versions) &&
+		artistScore(want.artists, have) >= 0.9
 }
 
 // Best returns the position of the library song that fits best, or -1 when

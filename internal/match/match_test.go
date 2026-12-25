@@ -43,6 +43,26 @@ func TestScore(t *testing.T) {
 	}
 }
 
+func TestNear(t *testing.T) {
+	want := Song{Title: "SHERIFFLADROGUE - sped up mix", Artists: []string{"voydence"}, Seconds: 96}
+	for _, c := range []struct {
+		title, artist string
+		sec           float64
+		ask           bool
+	}{
+		{"𝐒𝐇𝐄𝐑𝐈𝐅𝐅𝐋𝐀𝐃𝐑𝐎𝐆𝐔𝐄 - (𝐒𝐩𝐞𝐞𝐝 𝐮𝐩)", "Someone", 97, true},
+		{"SHERIFFLADROGUE - Remix of three songs [Sped Up]", "Someone", 97, true},
+		{"SHERIFFLADROGUE", "voydence", 110, true},
+		{"SHERIFFLADROGUE", "Someone", 110, false},
+		{"Schweden (Sped Up)", "voydence", 96, false},
+	} {
+		have := Prepare(Song{Title: c.title, Artists: []string{c.artist}, Seconds: c.sec})
+		if s := Prepare(want).Near(have); (s > 0) != c.ask {
+			t.Errorf("%s by %s: %.2f, want a question: %v", c.title, c.artist, s, c.ask)
+		}
+	}
+}
+
 func TestBest(t *testing.T) {
 	library := []Prepared{
 		Prepare(Song{Title: "Traurig (DSTRCT7 Remix)", Artists: []string{"Aditotoro"}}),
