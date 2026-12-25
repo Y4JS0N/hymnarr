@@ -9,14 +9,19 @@ from mutagen.oggopus import OggOpus
 job = json.loads(sys.argv[1])
 track = job["track"]
 song = OggOpus(job["file"])
-song.delete()  # YouTube's own tags (description, category) are noise
+names_only = job.get("names_only", False)
+if not names_only:
+    song.delete()  # YouTube's own tags (description, category) are noise
 
-tags = {
+names = {
     "TITLE": track["title"],
     "ARTIST": ", ".join(track["artists"]),
     "ARTISTS": track["artists"],
-    "ALBUM": track["album"],
     "ALBUMARTIST": track["album_artist"],
+}
+tags = names if names_only else {
+    **names,
+    "ALBUM": track["album"],
     "DATE": track["date"],
     "TRACKNUMBER": track["number"],
     "DISCNUMBER": track["disc"],
@@ -31,11 +36,14 @@ tags = {
 if "$" in tags["ARTIST"] + tags["ALBUMARTIST"]:
     tags["ARTISTSORT"] = tags["ARTIST"].replace("$", "S")
     tags["ALBUMARTISTSORT"] = tags["ALBUMARTIST"].replace("$", "S")
+elif names_only:
+    for key in ("ARTISTSORT", "ALBUMARTISTSORT"):
+        song.pop(key, None)
 for key, value in tags.items():
     if value or key == "R128_TRACK_GAIN":
         song[key] = [str(v) for v in value] if isinstance(value, list) else str(value)
 
-if job["cover"]:
+if job.get("cover"):
     data = open(job["cover"], "rb").read()
     if data[:3] == b"\xff\xd8\xff" or data[:4] == b"\x89PNG":
         picture = Picture()

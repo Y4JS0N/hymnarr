@@ -1,0 +1,194 @@
+package playlist
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+)
+
+// Ask is one thing a person wants done. Song is the id of a song.
+type Ask struct {
+	Do      string   `json:"do"`
+	Link    string   `json:"link,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Song    string   `json:"song,omitempty"`
+	Title   string   `json:"title,omitempty"`
+	Artists []string `json:"artists,omitempty"`
+}
+
+// The things to ask for.
+const (
+	Add    = "add"    // keep in step with Link, shown as Name
+	Drop   = "drop"   // no longer keep in step with Link; its songs stay
+	Pick   = "pick"   // use the offered upload, or the one behind Link
+	Refuse = "refuse" // the offered upload is another song; look for one more
+	Skip   = "skip"   // never fetch the song
+	Bring  = "bring"  // fetch the song although it was removed once
+	Retry  = "retry"  // do not wait for the next turn
+	Rename = "name"   // the song is called Title and is by Artists
+	Right  = "right"  // the guessed names are right
+)
+
+const longest = 300 // letters in a name
+
+// Do carries out what was asked. again says whether a run has something new to do.
+func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
+	if a.Do == Add || a.Do == Drop {
+		return s.source(a)
+	}
+	var same []*Song // the song can be on more than one list
+	for _, l := range s.State.Lists {
+		for _, x := range l.Songs {
+			if x.ID == a.Song {
+				same = append(same, x)
+			}
+		}
+	}
+	if len(same) == 0 {
+		return false, errors.New("this song is on no list any more")
+	}
+	// They are the same but for their place on the list.
+	x := *same[0]
+	switch a.Do {
+	case Pick:
+		id := ""
+		if a.Link != "" {
+			clean, _ := upload.Parse(a.Link)
+			if id = upload.Single(clean); id == "" {
+				return false, errors.New("this is no link to one YouTube video")
+			}
+		} else if x.Offer != nil {
+			id = x.Offer.ID
+		}
+		if id == "" || x.State == Here || x.State == Got {
+			return false, errors.New("this song needs no upload")
+		}
+		x.Pick, x.State, x.Error, x.Tries, x.Next, again = id, "", "", 0, time.Time{}, true
+	case Refuse:
+		if x.Offer == nil {
+			return false, errors.New("this song has no upload to turn down")
+		}
+		x.Not = append(x.Not[:len(x.Not):len(x.Not)], x.Offer.ID)
+		x.Offer, x.State, x.Error, x.Next, again = nil, "", "", time.Time{}, true
+	case Skip:
+		if x.State == Here || x.State == Got {
+			return false, errors.New("this song is in the library; remove it there")
+		}
+		s.State.Fetched[x.ID] = true
+		x.State, x.Offer, x.Error, x.Want, x.Pick = Gone, nil, "", false, ""
+	case Bring:
+		if x.State != Gone {
+			return false, errors.New("this song was not removed")
+		}
+		x.Want, x.State, x.Tries, x.Next, again = true, "", 0, time.Time{}, true
+	case Retry:
+		if x.State != Failed && x.State != NoMatch {
+			return false, errors.New("this song is not waiting for another try")
+		}
+		x.State, x.Next, again = "", time.Time{}, true
+	case Right, Rename:
+		if err := s.name(ctx, &x, a); err != nil {
+			return false, err
+		}
+	default:
+		return false, fmt.Errorf("nobody knows how to %q", a.Do)
+	}
+	x.Soon = again || x.Soon && a.Do != Skip
+	for _, y := range same {
+		left := y.Left
+		*y = x
+		y.Left = left
+	}
+	return again, s.Save()
+}
+
+func (s *Syncer) source(a Ask) (bool, error) {
+	link, ok := clean(strings.TrimSpace(a.Link))
+	if !ok {
+		return false, errors.New("this is no link to a song, album or playlist it can read")
+	}
+	src := Source{Name: oneLine(a.Name), Link: link}
+	if len(src.Name) > longest {
+		return false, errors.New("the name is too long")
+	}
+	for _, l := range s.State.Lists {
+		if l.Link != link {
+			continue
+		}
+		if a.Do == Drop {
+			l.Off = true
+			return false, s.Save()
+		}
+		if !l.Off {
+			return false, errors.New("this link is on the list already")
+		}
+		l.Off, l.Read = false, time.Time{}
+		if src.Name != "" {
+			l.Name = src.Name
+		}
+		return true, s.Save()
+	}
+	if a.Do == Drop {
+		return false, errors.New("this link is not on the list")
+	}
+	s.list(src)
+	return true, s.Save()
+}
+
+// name settles what a song is called, and moves it if it is in the library.
+func (s *Syncer) name(ctx context.Context, x *Song, a Ask) error {
+	if a.Do == Right {
+		x.Named, x.Sure = true, true
+		return nil
+	}
+	t := x.Track
+	t.Title, t.Artists = oneLine(a.Title), nil
+	for _, n := range a.Artists {
+		if n = oneLine(n); n != "" {
+			t.Artists = append(t.Artists, n)
+		}
+	}
+	if t.Title == "" || len(t.Artists) == 0 {
+		return errors.New("a song needs a title and an artist")
+	}
+	if len(t.Title) > longest || len(strings.Join(t.Artists, "")) > longest {
+		return errors.New("the name is too long")
+	}
+	// Uploads get their first artist as the album's artist too.
+	if len(x.Artists) == 0 || t.AlbumArtist == "" || t.AlbumArtist == x.Artists[0] {
+		t.AlbumArtist = t.Artists[0]
+	}
+	t.Sure = true
+	if x.State == Here && x.Filed.IsZero() {
+		return errors.New("this song was not filed from here, so its tags are left alone")
+	}
+	if x.State == Got {
+		return errors.New("this song is being filed; try again in a moment")
+	}
+	if x.State == Here {
+		if s.Shelf == nil || s.Dry {
+			return errors.New("the library may only be read")
+		}
+		path, err := s.Shelf.Move(x.Path, t, s.Library, func(file string) error { return s.Remote.Rename(ctx, file, t) })
+		if err != nil {
+			return err
+		}
+		x.Path = path
+	}
+	x.Track, x.Named = t, true
+	return nil
+}
+
+// Active are the links to keep in step with.
+func (st *State) Active() (out []Source) {
+	for _, l := range st.Lists {
+		if !l.Off {
+			out = append(out, l.Source)
+		}
+	}
+	return out
+}

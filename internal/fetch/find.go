@@ -4,6 +4,7 @@ package fetch
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
@@ -25,8 +26,9 @@ type Found struct {
 var ErrNoMatch = errors.New("no upload is surely this song")
 
 // Find looks among releases first and among plain uploads only after that,
-// since a release has the studio sound and the right length.
-func Find(ctx context.Context, s Searcher, want match.Song) (Found, error) {
+// since a release has the studio sound and the right length. Uploads in not
+// were turned down by a person.
+func Find(ctx context.Context, s Searcher, want match.Song, not ...string) (Found, error) {
 	w := match.Prepare(want)
 	query := strings.Join(append(append([]string{}, want.Artists...), want.Title), " ")
 	var near Found
@@ -37,6 +39,9 @@ func Find(ctx context.Context, s Searcher, want match.Song) (Found, error) {
 		}
 		var best Found
 		for _, r := range results {
+			if slices.Contains(not, r.ID) {
+				continue
+			}
 			score := w.Score(match.Prepare(match.Song{Title: r.Title, Artists: r.Artists, Seconds: r.Seconds}))
 			if score > best.Score {
 				best = Found{r, score}

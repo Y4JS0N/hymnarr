@@ -75,6 +75,19 @@ func (l *Library) index(i int, f File) {
 	l.prepared = append(l.prepared, match.Prepare(match.Song{Title: f.Title, Artists: f.Artists, Seconds: f.Seconds, ISRC: f.ISRC}))
 }
 
+// Remove forgets a song that is no longer on disk.
+func (l *Library) Remove(path string) {
+	delete(l.paths, path)
+	for i, f := range l.Files {
+		if f.Path == path {
+			l.prepared[i] = match.Prepared{}
+			if at, ok := l.uploads[f.Upload]; ok && at == i {
+				delete(l.uploads, f.Upload)
+			}
+		}
+	}
+}
+
 // Add takes in a song that was put on disk after the scan.
 func (l *Library) Add(f File) {
 	l.Files = append(l.Files, f)
@@ -153,7 +166,8 @@ func Scan(ctx context.Context, root, memory, reader string) (*Library, error) {
 		return nil, fmt.Errorf("%w: %d songs before, %d now", ErrShrunk, len(before), len(files))
 	}
 	if err := read(ctx, root, reader, files, fresh); err != nil {
-		return nil, err
+		// What was read counts for the next time; the rest is still without form.
+		return nil, errors.Join(err, Save(memory, files))
 	}
 	return New(files), Save(memory, files)
 }

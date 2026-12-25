@@ -1,0 +1,41 @@
+# Music Links for HolyArrs
+
+Keeps a music library in step with playlists on Spotify and YouTube. Paste a link in HolyArrs; new songs are found on YouTube, tagged and filed. Work in progress, not published yet.
+
+- **Reads** playlists, albums and songs from Spotify, YouTube, SoundCloud and Bandcamp.
+- **Only adds.** A song taken off a playlist stays. A song you deleted from the library is not fetched again unless you ask for it.
+- **Takes no wrong song.** Remixes, live and sped up versions are told apart. When no upload is a sure match, the page shows the closest one and you decide.
+- **Knows what you have.** Songs already in the library, from Lidarr for example, are used as they are.
+- **Files like Lidarr:** `Artist/Album (Year)/01 Title.opus`, or `Artist/Singles` for songs without an album. No file is ever replaced.
+- **Tags** cover, synced lyrics, genre and volume, and writes `.m3u` playlists.
+
+## Two parts
+
+A HolyArrs plugin may not run other programs, and downloading needs yt-dlp and ffmpeg. So there is a **plugin**, which is the page, and a **helper**, a container that does the work. They talk through one shared folder and open no port.
+
+```yaml
+services:
+  holyarrs:
+    volumes:
+      - ./desk:/desk            # shared folder
+  music-links-helper:
+    build: { context: ., dockerfile: helper/Dockerfile }
+    user: "1000:1000"           # the same user as HolyArrs
+    environment: [SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET]
+    command: serve -file -playlists /music/_playlists
+    volumes:
+      - ./desk:/desk
+      - ./state:/state          # what it remembers
+      - ./inbox:/inbox          # downloads on their way
+      - /path/to/music:/music
+```
+
+For Spotify links, make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and pass its id and secret. Other links need no account.
+
+Then build the plugin with `CGO_ENABLED=0 go build -o plugin ./cmd/plugin`, put it with `cmd/plugin/holyarrs-plugin.json` into `<config>/plugins/_dev/music-links/`, turn on developer mode on the Plugins page, install it and choose `/desk` as its folder.
+
+`helper serve -h` lists every option, such as `-every`, `-limit`, `-dry`, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp.
+
+## Development
+
+`go test ./...` needs nothing else. Written with Claude.

@@ -40,7 +40,8 @@ func (s *site) Read(context.Context, string) (string, string, []upload.Track, er
 	return "My List", "playlist", s.songs, s.down
 }
 
-func (s *site) Get(_ context.Context, t upload.Track) (upload.Track, fetch.Report, error) {
+func (s *site) Get(_ context.Context, x *Song) (upload.Track, fetch.Report, error) {
+	t := x.Track
 	s.asked = append(s.asked, t.ID)
 	if err := s.fail[t.ID]; err != nil {
 		return t, fetch.Report{Source: fetch.Found{Result: ytmusic.Result{ID: "nearnearnea"}}}, err
@@ -48,6 +49,8 @@ func (s *site) Get(_ context.Context, t upload.Track) (upload.Track, fetch.Repor
 	path := filepath.Join(s.inbox, t.Title+".opus")
 	return t, fetch.Report{Path: path}, os.WriteFile(path, nil, 0o644)
 }
+
+func (s *site) Rename(context.Context, string, upload.Track) error { return nil }
 
 type lab struct {
 	*Syncer
@@ -144,7 +147,7 @@ func TestFailuresWaitAndTryAgain(t *testing.T) {
 	if asked, c := l.run(t, nil); asked != "a b" || c.Failed != 1 || c.NoMatch != 1 {
 		t.Fatalf("asked for %q: %+v", asked, c)
 	}
-	if x := l.State.Lists[0].Songs[1]; !strings.HasSuffix(x.Near, "nearnearnea") {
+	if x := l.State.Lists[0].Songs[1]; x.Offer == nil || x.Offer.ID != "nearnearnea" {
 		t.Fatalf("the near miss was not kept: %+v", x)
 	}
 	for _, step := range []struct {
@@ -221,7 +224,7 @@ func TestKnownVideosAndRefusals(t *testing.T) {
 	l = newLab(t, song("a", "One"), song("b", "Two"))
 	l.site.fail["a"] = upload.ErrRefused
 	for range 2 {
-		if asked, c := l.run(t, upload.ErrRefused); asked != "a" || c.Waiting != 1 {
+		if asked, c := l.run(t, upload.ErrRefused); asked != "a" || c.Waiting != 2 {
 			t.Fatalf("asked for %q: %+v", asked, c)
 		}
 	}

@@ -46,17 +46,37 @@ var videoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 
 // Get finds, downloads and tags one song inside dir. A missing cover or
 // missing lyrics is a note; anything wrong with the audio is an error.
-func (g *Getter) Get(ctx context.Context, t spotify.Track, dir string) (Report, error) {
-	found, err := Find(ctx, g.Search, match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC})
+func (g *Getter) Get(ctx context.Context, t spotify.Track, dir string, not ...string) (Report, error) {
+	found, err := Find(ctx, g.Search, match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}, not...)
 	r := Report{Source: found}
 	if err != nil {
 		return r, err
 	}
+	return g.from(ctx, r, t, dir)
+}
+
+// GetPicked downloads the upload a person picked for the song.
+func (g *Getter) GetPicked(ctx context.Context, t spotify.Track, id, dir string) (Report, error) {
+	return g.from(ctx, Report{Source: Found{Result: ytmusic.Result{ID: id}, Score: 1}}, t, dir)
+}
+
+func (g *Getter) from(ctx context.Context, r Report, t spotify.Track, dir string) (Report, error) {
+	found := r.Source
 	if !videoID.MatchString(found.ID) {
 		return r, errors.New("YouTube gave an unusable video id")
 	}
 	link := "https://music.youtube.com/watch?v=" + found.ID
-	return g.finish(ctx, r, dir, link, func(string) (spotify.Track, float64, error) { return t, found.Seconds, nil })
+	return g.finish(ctx, r, dir, link, func(work string) (spotify.Track, float64, error) {
+		if found.Seconds == 0 {
+			data, err := os.ReadFile(filepath.Join(work, "song.info.json"))
+			if err != nil {
+				return t, 0, err
+			}
+			full, err := upload.One(data, nil)
+			return t, full.Seconds, err
+		}
+		return t, found.Seconds, nil
+	})
 }
 
 // GetUpload downloads exactly the upload behind the link and never looks for
@@ -96,6 +116,13 @@ func (g *Getter) GetUpload(ctx context.Context, t upload.Track, checked bool, kn
 	})
 	r.Source = Found{Result: ytmusic.Result{ID: t.ID, Title: t.Upload, Artists: []string{t.Uploader}, Seconds: t.Seconds, Video: true}, Score: 1}
 	return t, r, err
+}
+
+// Rename changes the names in a song's tags and leaves the rest as it is.
+func (g *Getter) Rename(ctx context.Context, file string, t spotify.Track) error {
+	job, _ := json.Marshal(map[string]any{"file": file, "track": t, "names_only": true})
+	_, err := run(ctx, "python3", g.Tagger, string(job))
+	return err
 }
 
 // finish downloads the link, checks the sound and files it. describe names the

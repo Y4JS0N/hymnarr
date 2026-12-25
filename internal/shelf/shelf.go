@@ -66,6 +66,51 @@ func (s *Shelf) Put(name string, t upload.Track, lib *library.Library) (string, 
 	return f.Path, nil
 }
 
+// Move gives a song in the library new names and the place that goes with
+// them. rename changes the tags of a copy, so a failure leaves the song as it was.
+func (s *Shelf) Move(at string, t upload.Track, lib *library.Library, rename func(file string) error) (string, error) {
+	old := filepath.Join(s.Root, filepath.FromSlash(at))
+	work, err := os.MkdirTemp(s.Inbox, ".move-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(work)
+	name := "song" + filepath.Ext(at)
+	if err := duplicate(old, filepath.Join(work, name)); err != nil {
+		return "", err
+	}
+	if err := rename(filepath.Join(work, name)); err != nil {
+		return "", err
+	}
+	to, err := (&Shelf{Root: s.Root, Inbox: work}).Put(name, t, lib)
+	if err != nil {
+		return "", err
+	}
+	if err := os.Remove(old); err != nil {
+		return "", fmt.Errorf("the song is in both places: %w", err)
+	}
+	lib.Remove(at)
+	// Folders that still hold something refuse to go, which is just right.
+	if os.Remove(filepath.Dir(old)) == nil {
+		os.Remove(filepath.Dir(filepath.Dir(old)))
+	}
+	return to, nil
+}
+
+func duplicate(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(to)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close())
+}
+
 // SetAside keeps a download that is not needed, for a person to look at.
 func (s *Shelf) SetAside(name string) error {
 	dir := filepath.Join(s.Inbox, Aside)

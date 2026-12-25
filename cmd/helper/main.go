@@ -48,8 +48,10 @@ func command(ctx context.Context, args []string) error {
 		return get(ctx, args[1], args[2], known)
 	case len(args) > 0 && args[0] == "sync":
 		return sync(ctx, args[1:], known)
+	case len(args) > 0 && args[0] == "serve":
+		return serve(ctx, args[1:], known)
 	}
-	return fmt.Errorf("usage: helper read <link> | helper get <link> <folder> | helper sync -h")
+	return fmt.Errorf("usage: helper read <link> | helper get <link> <folder> | helper sync -h | helper serve -h")
 }
 
 func tools() (*fetch.Getter, *spotify.Client) {

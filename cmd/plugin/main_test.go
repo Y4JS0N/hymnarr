@@ -1,0 +1,118 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/Y4JS0N/holyarrs-music-links/internal/desk"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
+)
+
+func TestFiles(t *testing.T) {
+	p := &plugin{desk: t.TempDir()}
+	for _, f := range []string{"index.html", "app.js", "style.css"} {
+		if code, b := p.file(f); code != 200 || len(b) == 0 {
+			t.Errorf("%s: %d", f, code)
+		}
+	}
+	for _, f := range []string{"", "main.go", "../main.go", "status", "x/y"} {
+		if code, _ := p.file(f); code == 200 && f != "status" {
+			t.Errorf("%q was handed out", f)
+		}
+	}
+}
+
+func TestStatus(t *testing.T) {
+	p := &plugin{desk: t.TempDir()}
+	s := desk.Status{Version: "7", Doing: "</script>"}
+	if err := desk.Publish(p.desk, &s); err != nil {
+		t.Fatal(err)
+	}
+	if _, b := p.file("status/7.1.js"); !strings.HasPrefix(string(b), "page.same(") {
+		t.Errorf("got %s", b)
+	}
+	if _, b := p.file("status/6.2.js"); !strings.HasPrefix(string(b), "page.show(") || strings.Contains(string(b), "</script>") {
+		t.Errorf("got %s", b)
+	}
+	if _, b := (&plugin{}).file("status/0.1.js"); string(b) != `page.trouble("no folder");` {
+		t.Errorf("got %s", b)
+	}
+}
+
+func TestNote(t *testing.T) {
+	p := &plugin{desk: t.TempDir()}
+	send := func(text string) string {
+		_, b := p.file("note/" + base64.RawURLEncoding.EncodeToString([]byte(text)) + ".js")
+		return string(b)
+	}
+	if got := send(`{"id":"abcdefgh","do":"add","link":"https://youtu.be/x","name":"Über"}`); strings.Contains(got, "error") {
+		t.Error(got)
+	}
+	for _, bad := range []string{`{"id":"../../x","do":"add"}`, `{`, `{"do":"add"}`} {
+		if got := send(bad); !strings.Contains(got, "error") {
+			t.Errorf("%s was accepted", bad)
+		}
+	}
+	n := 0
+	if err := desk.Take(p.desk, func(id string, a playlist.Ask, err error) {
+		n++
+		if id != "abcdefgh" || a.Name != "Über" || err != nil {
+			t.Errorf("%s %+v %v", id, a, err)
+		}
+	}); err != nil || n != 1 {
+		t.Errorf("%d notes, %v", n, err)
+	}
+}
+
+// An older HolyArrs refuses the sidebar; then one file is asked for.
+func TestServe(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	puts := 0
+	jobs := make(chan string, 1)
+	jobs <- `{"id":"j1","op":"file","payload":{"path":"index.html"}}`
+	answer := make(chan string, 1)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer key" {
+			w.WriteHeader(401)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		switch r.Method {
+		case "PUT":
+			if puts++; strings.Contains(string(b), "sidebar") {
+				w.WriteHeader(400)
+			}
+		case "GET":
+			select {
+			case j := <-jobs:
+				_, _ = w.Write([]byte(j))
+			case <-r.Context().Done():
+			}
+		case "POST":
+			answer <- string(b)
+			stop()
+		}
+	}))
+	defer s.Close()
+	(&plugin{target: s.URL, token: "key", http: s.Client()}).serve(ctx)
+	var a struct {
+		Job  string `json:"job"`
+		Data struct {
+			Status int    `json:"status"`
+			Body   []byte `json:"body"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(<-answer), &a); err != nil || a.Job != "j1" || a.Data.Status != 200 || !strings.Contains(string(a.Data.Body), "<html") {
+		t.Errorf("%+v %v", a, err)
+	}
+	if puts != 2 {
+		t.Errorf("the page was declared %d times", puts)
+	}
+}

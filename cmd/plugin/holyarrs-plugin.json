@@ -1,0 +1,25 @@
+{
+  "id": "music-links",
+  "name": "Music Links",
+  "version": "0.1.0",
+  "author": "Y4JS0N",
+  "description": "Keeps your library in step with Spotify and YouTube playlists.",
+  "long_description": "Paste a link to a playlist, album or song. New songs are found on YouTube, tagged and filed in your music library. Nothing is ever deleted, and songs you removed stay away. The work is done by a small helper that runs beside HolyArrs; the two share one folder.",
+  "how_it_works": [
+    "Start the helper container beside HolyArrs, as the README shows.",
+    "Choose the folder both share on this plugin's page.",
+    "Open Music links and paste a link."
+  ],
+  "category": "Library",
+  "developers": ["Y4JS0N"],
+  "licence": "AGPL-3.0",
+  "repo": "https://github.com/Y4JS0N/holyarrs-music-links",
+  "support_url": "https://github.com/Y4JS0N/holyarrs-music-links/issues",
+  "icon_file": "icon.svg",
+  "min_app_version": "1.4.0",
+  "access": {
+    "hosts": [],
+    "folders": [{ "name": "desk", "mode": "read_write", "why": "To pass your wishes to the helper and show how it is doing.", "required": true }],
+    "actions": ["pages.add"]
+  }
+}

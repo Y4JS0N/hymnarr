@@ -2,6 +2,7 @@
 import json
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import mutagen
 
@@ -31,7 +32,7 @@ def values(tags, names):
             yield [v.strip() for v in found if v.strip()]
 
 
-for line in sys.stdin:
+def read(line):
     path = json.loads(line)
     out = {"path": path}
     try:
@@ -49,4 +50,10 @@ for line in sys.stdin:
         out["upload"] = next((m[1] for m in ids if m), "")
     except Exception as error:
         out["error"] = str(error) or type(error).__name__
-    print(json.dumps(out), flush=True)
+    return json.dumps(out)
+
+
+# On a network share nearly all the time goes into waiting for answers.
+with ThreadPoolExecutor(12) as pool:
+    for answer in pool.map(read, sys.stdin):
+        print(answer, flush=True)
