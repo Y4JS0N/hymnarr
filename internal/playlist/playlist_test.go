@@ -11,6 +11,7 @@ import (
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/shelf"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
@@ -234,5 +235,35 @@ func TestSources(t *testing.T) {
 	}
 	if a := Archive("https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B\nyoutube abcdefghijk\n\nrubbish"); len(a) != 2 || !a["abcdefghijk"] {
 		t.Fatalf("%v", a)
+	}
+}
+
+func TestDownloadsAreFiled(t *testing.T) {
+	l := newLab(t, song("a", "One"), song("b", "Two"))
+	root := t.TempDir()
+	l.Shelf = &shelf.Shelf{Root: filepath.Join(root, "away"), Inbox: l.Inbox}
+	if asked, c := l.run(t, nil); asked != "a b" || c.Got != 2 {
+		t.Fatalf("without the library: asked %q, %+v", asked, c)
+	}
+	// One of them came from elsewhere in the meantime.
+	l.Shelf.Root = root
+	if err := os.WriteFile(filepath.Join(root, "Two.mp3"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.Library = library.New([]library.File{file("Two.mp3", "Two")})
+	asked, c := l.run(t, nil)
+	if asked != "" || c.Here != 2 {
+		t.Fatalf("with the library: asked %q, %+v", asked, c)
+	}
+	if m := l.State.Lists[0].M3U(l.Library, ".."); !strings.Contains(m, "../Band/Singles/One.opus\n") || !strings.Contains(m, "../Two.mp3\n") {
+		t.Errorf("the playlist is\n%s", m)
+	}
+	if _, err := os.Stat(filepath.Join(l.Inbox, shelf.Aside, "Two.opus")); err != nil {
+		t.Error("the spare download is lost")
+	}
+	// Taken out of the library again, it stays out.
+	l.Library = library.New([]library.File{file("Two.mp3", "Two")})
+	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 {
+		t.Errorf("after removal: asked %q, %+v", asked, c)
 	}
 }

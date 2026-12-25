@@ -48,9 +48,9 @@ var versions = []struct {
 	{"remix", regexp.MustCompile(`(?i)\b(remix|rmx|bootleg|mashup|flip|rework|vip mix)\b`)},
 }
 
-// fold lowers case, drops accents on Latin letters and removes everything
+// Fold lowers case, drops accents on Latin letters and removes everything
 // that is not a letter or digit in any alphabet.
-func fold(s string) string {
+func Fold(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
 		if r == '$' {
@@ -111,10 +111,10 @@ func parse(title string) parsed {
 		}
 	}
 	name := feature.ReplaceAllString(strings.Join(keep, " "), "")
-	if fold(name) == "" {
+	if Fold(name) == "" {
 		name = title
 	}
-	p := parsed{name: fold(name), note: fold(strings.Join(notes, " "))}
+	p := parsed{name: Fold(name), note: Fold(strings.Join(notes, " "))}
 	p.full = p.name + p.note
 	p.versions = kinds(title)
 	return p
@@ -145,9 +145,9 @@ type Prepared struct {
 }
 
 func Prepare(s Song) Prepared {
-	p := Prepared{Song: s, title: parse(s.Title), raw: fold(s.Title)}
+	p := Prepared{Song: s, title: parse(s.Title), raw: Fold(s.Title)}
 	for _, a := range s.Artists {
-		p.artists = append(p.artists, fold(a))
+		p.artists = append(p.artists, Fold(a))
 	}
 	p.joined = strings.Join(p.artists, "")
 	return p
@@ -311,10 +311,6 @@ func ratio(a, b string) float64 {
 	}
 	return 1 - float64(row[len(y)])/float64(max(len(x), len(y)))
 }
-
-// Fold reduces a name to its letters and digits, without case or accents, so
-// two spellings of it can be compared.
-func Fold(s string) string { return fold(s) }
 
 // IsVersion says whether the text names a version of a song, such as
 // "Leo Walt Remix" or "slowed".

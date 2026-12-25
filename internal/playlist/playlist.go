@@ -17,6 +17,7 @@ import (
 	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/shelf"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 )
@@ -96,6 +97,7 @@ type Syncer struct {
 	Dry     bool // decide everything, download nothing
 	Limit   int  // the most downloads in one run; 0 means no limit
 	Inbox   string
+	Shelf   *shelf.Shelf // files downloads in the library; without it they stay in the inbox
 }
 
 // Counts sums up a run.
@@ -223,6 +225,9 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts) error {
 				continue
 			}
 			s.look(x)
+			if x.State == Got { // left over from a run that could not file it
+				s.file(x)
+			}
 			if x.State == Failed && x.Tries == 0 {
 				x.State = "" // YouTube refused the last run, which says nothing about the song
 			}
@@ -241,11 +246,14 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			if err == nil {
+				s.Say("got %s", x.Path)
+				s.file(x)
+			}
 			c.count(x)
 			switch {
 			case err == nil:
 				bad = 0
-				s.Say("got %s", x.Path)
 			case x.State == NoMatch:
 				s.Say("no match for %s - %s", strings.Join(x.Artists, ", "), x.Title)
 			default:
@@ -314,12 +322,33 @@ func (s *Syncer) look(x *Song) {
 	}
 	switch {
 	case ok:
+		if x.State == Got && s.Shelf != nil && !s.Dry && s.waiting(x.Path) {
+			if err := s.Shelf.SetAside(x.Path); err != nil {
+				s.Say("%s is not needed, but stays in the inbox: %v", x.Path, err)
+			}
+		}
 		x.State, x.Path, x.Error, x.Near, x.Next = Here, path, "", "", time.Time{}
 		s.State.Fetched[x.ID] = true
 	case x.State == Got && s.waiting(x.Path):
 	case s.State.Fetched[x.ID] || s.removed(x.ID, want):
 		x.State, x.Path = Gone, ""
 	}
+}
+
+// file moves a download to its place in the library. What cannot be filed now
+// stays in the inbox until the next run.
+func (s *Syncer) file(x *Song) {
+	if s.Shelf == nil || s.Dry {
+		return
+	}
+	path, err := s.Shelf.Put(x.Path, x.Track, s.Library)
+	if err != nil {
+		x.Error = err.Error()
+		s.Say("%s stays in the inbox: %v", x.Path, err)
+		return
+	}
+	x.State, x.Path, x.Error = Here, path, ""
+	s.Say("filed %s", path)
 }
 
 func (s *Syncer) waiting(path string) bool {

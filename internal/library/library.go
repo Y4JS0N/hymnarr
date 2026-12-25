@@ -11,9 +11,11 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
 )
@@ -42,13 +44,23 @@ type Library struct {
 func New(files []File) *Library {
 	l := &Library{Files: files, paths: map[string]bool{}, uploads: map[string]int{}}
 	for i, f := range files {
-		l.paths[f.Path] = true
-		if f.Upload != "" {
-			l.uploads[f.Upload] = i
-		}
-		l.prepared = append(l.prepared, match.Prepare(match.Song{Title: f.Title, Artists: f.Artists, Seconds: f.Seconds, ISRC: f.ISRC}))
+		l.index(i, f)
 	}
 	return l
+}
+
+func (l *Library) index(i int, f File) {
+	l.paths[f.Path] = true
+	if f.Upload != "" {
+		l.uploads[f.Upload] = i
+	}
+	l.prepared = append(l.prepared, match.Prepare(match.Song{Title: f.Title, Artists: f.Artists, Seconds: f.Seconds, ISRC: f.ISRC}))
+}
+
+// Add takes in a song that was put on disk after the scan.
+func (l *Library) Add(f File) {
+	l.Files = append(l.Files, f)
+	l.index(len(l.Files)-1, f)
 }
 
 // Has says whether a file is there.
@@ -93,42 +105,17 @@ func Scan(ctx context.Context, root, memory, reader string) (*Library, error) {
 	for _, f := range before {
 		known[f.Path] = f
 	}
-	var files []File
-	var fresh []int
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if path != root && strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() || !slices.Contains(sound, strings.ToLower(filepath.Ext(path))) {
-			return ctx.Err()
-		}
-		info, err := d.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // moved while the folder was read
-		} else if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		f := File{Path: filepath.ToSlash(rel), Size: info.Size(), Changed: info.ModTime().Unix()}
-		if k, ok := known[f.Path]; ok && k.Size == f.Size && k.Changed == f.Changed {
-			f = k
-		} else {
-			fresh = append(fresh, len(files))
-		}
-		files = append(files, f)
-		return nil
-	})
+	files, err := walk(ctx, root)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the library: %w", err)
+		return nil, fmt.Errorf("cannot read %s: %w", root, err)
+	}
+	var fresh []int
+	for i, f := range files {
+		if k, ok := known[f.Path]; ok && k.Size == f.Size && k.Changed == f.Changed {
+			files[i] = k
+		} else {
+			fresh = append(fresh, i)
+		}
 	}
 	if len(before) > 20 && len(files) < len(before)/2 {
 		return nil, fmt.Errorf("%w: %d songs before, %d now", ErrShrunk, len(before), len(files))
@@ -137,6 +124,76 @@ func Scan(ctx context.Context, root, memory, reader string) (*Library, error) {
 		return nil, err
 	}
 	return New(files), Save(memory, files)
+}
+
+// atOnce is how many folders are read at the same time. On a network share
+// nearly all the time goes into waiting for answers.
+const atOnce = 16
+
+// walk lists the songs below root in the order of their paths.
+func walk(ctx context.Context, root string) ([]File, error) {
+	var (
+		files []File
+		first error
+		mu    sync.Mutex
+		all   sync.WaitGroup
+		slots = make(chan struct{}, atOnce)
+		visit func(dir string)
+	)
+	visit = func(dir string) {
+		defer all.Done()
+		slots <- struct{}{}
+		found, below, err := list(ctx, root, dir)
+		<-slots
+		mu.Lock()
+		defer mu.Unlock()
+		if first == nil {
+			first = err
+		}
+		if first != nil {
+			return
+		}
+		files = append(files, found...)
+		for _, d := range below {
+			all.Add(1)
+			go visit(d)
+		}
+	}
+	all.Add(1)
+	go visit("")
+	all.Wait()
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	return files, first
+}
+
+// list reads one folder; dir is relative to root.
+func list(ctx context.Context, root, dir string) (files []File, below []string, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
+	if dir != "" && errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil // moved while the library was read
+	} else if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range entries {
+		at := path.Join(dir, e.Name())
+		switch {
+		case strings.HasPrefix(e.Name(), "."):
+		case e.IsDir():
+			below = append(below, at)
+		case e.Type().IsRegular() && slices.Contains(sound, strings.ToLower(path.Ext(at))):
+			info, err := e.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return nil, nil, err
+			}
+			files = append(files, File{Path: at, Size: info.Size(), Changed: info.ModTime().Unix()})
+		}
+	}
+	return files, below, nil
 }
 
 func read(ctx context.Context, root, reader string, files []File, fresh []int) error {

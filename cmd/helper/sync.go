@@ -15,6 +15,7 @@ import (
 	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/shelf"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 )
@@ -30,7 +31,8 @@ func sync(ctx context.Context, args []string, known upload.Artists) error {
 	set := flag.NewFlagSet("sync", flag.ContinueOnError)
 	set.Var(&lists, "sources", "file with one link per line, or \"name | link\"; may be repeated")
 	set.Var(&archives, "archive", "list of earlier downloads of spotdl or yt-dlp, which are not fetched again; may be repeated")
-	music := set.String("library", "/music", "the music library, only read")
+	music := set.String("library", "/music", "the music library, only read unless -file is given")
+	filing := set.Bool("file", false, "move downloads to their place in the library")
 	inbox := set.String("inbox", "/inbox", "folder for downloads")
 	state := set.String("state", "/state", "folder for what is remembered between runs")
 	out := set.String("playlists", "", "folder for the .m3u files; none are written without it")
@@ -89,6 +91,9 @@ func sync(ctx context.Context, args []string, known upload.Artists) error {
 	s := &playlist.Syncer{State: st, Library: lib, Removed: thrown, Remote: &remote{g, sp, known, *inbox}, Now: time.Now, Dry: *dry, Limit: *limit, Inbox: *inbox,
 		Save: func() error { return library.Save(memory, st) },
 		Say:  func(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) }}
+	if *filing {
+		s.Shelf = &shelf.Shelf{Root: *music, Inbox: *inbox}
+	}
 	counts, err := s.Run(ctx, sources)
 	if *out != "" {
 		err = errors.Join(err, s.Write(*out, *up))
