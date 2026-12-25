@@ -10,6 +10,7 @@ NAMES = {
     "title": ("title", "\xa9nam", "TIT2"),
     "artist": ("artist", "\xa9ART", "TPE1"),
     "artists": ("artists", "TXXX:ARTISTS", "TXXX:Artists", "----:com.apple.iTunes:ARTISTS"),
+    "genres": ("genre", "\xa9gen", "TCON"),
     "isrc": ("isrc", "TSRC", "----:com.apple.iTunes:ISRC"),
     "source": ("source", "purl", "comment", "woas", "TXXX:purl", "TXXX:comment", "\xa9cmt"),
 }
@@ -42,6 +43,7 @@ for line in sys.stdin:
         out["seconds"] = song.info.length
         out["title"] = " ".join(first("title"))
         out["artists"] = first("artists") or first("artist")
+        out["genres"] = first("genres")
         out["isrc"] = next(iter(first("isrc")), "")
         ids = (UPLOAD.search(v) for vs in values(tags, NAMES["source"]) for v in vs)
         out["upload"] = next((m[1] for m in ids if m), "")

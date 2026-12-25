@@ -312,6 +312,9 @@ func ratio(a, b string) float64 {
 	return 1 - float64(row[len(y)])/float64(max(len(x), len(y)))
 }
 
+// Kinds names the versions a title speaks of, such as "remix" and "hardstyle".
+func Kinds(s string) []string { return kinds(s) }
+
 // IsVersion says whether the text names a version of a song, such as
 // "Leo Walt Remix" or "slowed".
 func IsVersion(s string) bool { return kinds(s) != nil }

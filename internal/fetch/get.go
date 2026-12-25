@@ -28,6 +28,8 @@ type Getter struct {
 	Search Searcher
 	Tagger string // path of tag.py
 	Lyrics string // LRCLIB address; empty means the public one
+	// Genres names the genres of a song; it may be nil.
+	Genres func(ctx context.Context, t spotify.Track) []string
 }
 
 // Report says what was done for one song.
@@ -36,6 +38,7 @@ type Report struct {
 	Source Found    `json:"source"`
 	Gain   float64  `json:"gain_db"`
 	Lyrics string   `json:"lyrics"` // synced, plain or none
+	Genres []string `json:"genres,omitempty"`
 	Notes  []string `json:"notes,omitempty"`
 }
 
@@ -140,7 +143,10 @@ func (g *Getter) finish(ctx context.Context, r Report, dir, link string, describ
 		r.Notes = append(r.Notes, "no lyrics: "+err.Error())
 	}
 	r.Lyrics = kind
-	job, _ := json.Marshal(map[string]any{"file": song, "cover": cover, "lyrics": text, "gain": r.Gain, "source": link, "track": t})
+	if g.Genres != nil {
+		r.Genres = g.Genres(ctx, t)
+	}
+	job, _ := json.Marshal(map[string]any{"genres": r.Genres, "file": song, "cover": cover, "lyrics": text, "gain": r.Gain, "source": link, "track": t})
 	if _, err := run(ctx, "python3", g.Tagger, string(job)); err != nil {
 		return r, fmt.Errorf("tags: %w", err)
 	}

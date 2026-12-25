@@ -21,6 +21,7 @@ tags = {
     "TRACKNUMBER": track["number"],
     "DISCNUMBER": track["disc"],
     "ISRC": track["isrc"],
+    "GENRE": job["genres"],
     "LYRICS": job["lyrics"],
     # Opus volume tags are 1/256 dB steps from -23 LUFS
     "R128_TRACK_GAIN": round(job["gain"] * 256),

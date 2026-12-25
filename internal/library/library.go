@@ -4,11 +4,13 @@ package library
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -17,6 +19,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Y4JS0N/holyarrs-music-links/internal/genre"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
 )
 
@@ -30,8 +33,13 @@ type File struct {
 	Seconds float64  `json:"seconds"`
 	ISRC    string   `json:"isrc,omitempty"`
 	Upload  string   `json:"upload,omitempty"` // the video it was made from
+	Genres  []string `json:"genres,omitempty"`
 	Error   string   `json:"error,omitempty"`
+	Form    int      `json:"form"` // which fields were read, see form
 }
+
+// form goes up when more is read from the tags, so old notes are made anew.
+const form = 1
 
 // Library is ready to be asked for songs.
 type Library struct {
@@ -39,10 +47,11 @@ type Library struct {
 	prepared []match.Prepared
 	paths    map[string]bool
 	uploads  map[string]int
+	genres   map[string]map[string]int // folded artist, genre, number of songs
 }
 
 func New(files []File) *Library {
-	l := &Library{Files: files, paths: map[string]bool{}, uploads: map[string]int{}}
+	l := &Library{Files: files, paths: map[string]bool{}, uploads: map[string]int{}, genres: map[string]map[string]int{}}
 	for i, f := range files {
 		l.index(i, f)
 	}
@@ -54,6 +63,15 @@ func (l *Library) index(i int, f File) {
 	if f.Upload != "" {
 		l.uploads[f.Upload] = i
 	}
+	if len(f.Artists) > 0 {
+		artist := match.Fold(f.Artists[0])
+		for _, g := range genre.Clean(f.Genres) {
+			if l.genres[artist] == nil {
+				l.genres[artist] = map[string]int{}
+			}
+			l.genres[artist][g]++
+		}
+	}
 	l.prepared = append(l.prepared, match.Prepare(match.Song{Title: f.Title, Artists: f.Artists, Seconds: f.Seconds, ISRC: f.ISRC}))
 }
 
@@ -61,6 +79,20 @@ func (l *Library) index(i int, f File) {
 func (l *Library) Add(f File) {
 	l.Files = append(l.Files, f)
 	l.index(len(l.Files)-1, f)
+}
+
+// Genres are those most songs of the artist carry, the most common first.
+func (l *Library) Genres(artist string) []string {
+	count := l.genres[match.Fold(artist)]
+	names := slices.SortedFunc(maps.Keys(count), func(a, b string) int {
+		return cmp.Or(count[b]-count[a], strings.Compare(a, b))
+	})
+	for i, g := range names {
+		if i == genre.Most || 3*count[g] < count[names[0]] {
+			return names[:i]
+		}
+	}
+	return names
 }
 
 // Has says whether a file is there.
@@ -111,7 +143,7 @@ func Scan(ctx context.Context, root, memory, reader string) (*Library, error) {
 	}
 	var fresh []int
 	for i, f := range files {
-		if k, ok := known[f.Path]; ok && k.Size == f.Size && k.Changed == f.Changed {
+		if k, ok := known[f.Path]; ok && k.Form == form && k.Size == f.Size && k.Changed == f.Changed {
 			files[i] = k
 		} else {
 			fresh = append(fresh, i)
@@ -229,6 +261,7 @@ func read(ctx context.Context, root, reader string, files []File, fresh []int) e
 			continue
 		}
 		f.Path, f.Size, f.Changed = files[i].Path, files[i].Size, files[i].Changed
+		f.Form = form
 		files[i] = f
 		count++
 	}
