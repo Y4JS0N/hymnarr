@@ -5,10 +5,12 @@
 package match
 
 import (
+	"math"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Song is what is known about a recording. Seconds and ISRC may be empty.
@@ -174,6 +176,12 @@ func (want Prepared) Score(have Prepared) float64 {
 			title = max(title, titleScore(w, cut))
 		}
 	}
+	// "Song (Lyric Video) made for the cinema": the same artist, the same length
+	// to the second and the whole name in front leave no doubt.
+	if artist >= 0.95 && len(w.name) >= 6 && strings.HasPrefix(h.name, w.name) && digits(w.name) == digits(h.name) &&
+		want.Seconds > 0 && math.Abs(want.Seconds-have.Seconds) <= 2 {
+		title = max(title, 0.9)
+	}
 	s := 0.6*title + 0.4*artist
 	if title < 0.75 {
 		s = min(s, 0.5)
@@ -256,6 +264,9 @@ func artistScore(want []string, have Prepared) float64 {
 				if len([]rune(n)) >= 4 && strings.Contains(f, n) {
 					score = max(score, 0.9)
 				}
+				if !close(f, n) {
+					continue
+				}
 				if r := ratio(f, n); r >= 0.85 {
 					score = max(score, r*0.9)
 				}
@@ -267,6 +278,13 @@ func artistScore(want []string, have Prepared) float64 {
 		best = max(best, score)
 	}
 	return best
+}
+
+// close says whether two names could be 85% the same going by length alone,
+// which is far quicker to tell than ratio.
+func close(a, b string) bool {
+	x, y := utf8.RuneCountInString(a), utf8.RuneCountInString(b)
+	return 100*min(x, y) >= 85*max(x, y)
 }
 
 // ratio is 1 minus the edit distance over the longer length.

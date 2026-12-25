@@ -106,7 +106,7 @@ func (g *Getter) finish(ctx context.Context, r Report, dir, link string, describ
 	if _, err := run(ctx, "yt-dlp", "--ignore-config", "--no-playlist", "--no-progress", "--quiet", "--no-warnings",
 		"-f", "bestaudio[acodec=opus]/bestaudio", "-x", "--audio-format", "opus", "--write-info-json",
 		"-o", filepath.Join(work, "song.%(ext)s"), "--", link); err != nil {
-		return r, fmt.Errorf("download: %w", err)
+		return r, fmt.Errorf("download: %w", upload.Reason(err.Error()))
 	}
 	t, expected, err := describe(work)
 	if err != nil {

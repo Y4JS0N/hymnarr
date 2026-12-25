@@ -46,13 +46,20 @@ func command(ctx context.Context, args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(l)
 	case len(args) == 3 && args[0] == "get":
 		return get(ctx, args[1], args[2], known)
+	case len(args) > 0 && args[0] == "sync":
+		return sync(ctx, args[1:], known)
 	}
-	return fmt.Errorf("usage: helper read <link> | helper get <link> <folder>")
+	return fmt.Errorf("usage: helper read <link> | helper get <link> <folder> | helper sync -h")
+}
+
+func tools() (*fetch.Getter, *spotify.Client) {
+	client := &http.Client{Timeout: 30 * time.Second}
+	return &fetch.Getter{HTTP: client, Search: &ytmusic.Client{HTTP: client}, Tagger: "/usr/local/lib/tag.py"},
+		&spotify.Client{ID: os.Getenv("SPOTIFY_CLIENT_ID"), Secret: os.Getenv("SPOTIFY_CLIENT_SECRET"), HTTP: client}
 }
 
 func get(ctx context.Context, link, dir string, known upload.Artists) error {
-	client := &http.Client{Timeout: 30 * time.Second}
-	g := &fetch.Getter{HTTP: client, Search: &ytmusic.Client{HTTP: client}, Tagger: "/usr/local/lib/tag.py"}
+	g, sp := tools()
 	failed := 0
 	say := func(song, r any, err error) {
 		line := map[string]any{"song": song, "report": r}
@@ -72,7 +79,6 @@ func get(ctx context.Context, link, dir string, known upload.Artists) error {
 			say(t, r, err)
 		}
 	} else {
-		sp := &spotify.Client{ID: os.Getenv("SPOTIFY_CLIENT_ID"), Secret: os.Getenv("SPOTIFY_CLIENT_SECRET"), HTTP: client}
 		l, err := sp.Read(ctx, link)
 		if err != nil {
 			return err

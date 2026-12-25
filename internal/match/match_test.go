@@ -30,6 +30,10 @@ func TestScore(t *testing.T) {
 		{"numbered songs", s(219, "Cypher26", "Jule X"), s(242, "Cypher25", "Jule X"), false},
 		{"sequel", s(137, "METAMORPHOSIS 2", "INTERWORLD"), s(142, "METAMORPHOSIS", "INTERWORLD"), false},
 		{"title of signs only", s(148, "✈", "Janus"), s(143, "Hammer", "Janus"), false},
+		{"words after the title", s(198, "Claude's Plan", "Jeff Guo"), s(198, "Claude’s Plan (Lyric Video) Drake’s God’s Plan Parody", "Jeff Guo"), true},
+		{"words after the title, other length", s(198, "Claude's Plan", "Jeff Guo"), s(210, "Claude’s Plan Drake’s God’s Plan Parody", "Jeff Guo"), false},
+		{"words after the title, other artist", s(198, "Claude's Plan", "Jeff Guo"), s(198, "Claude's Plan Unofficial Music Video", "Dave"), false},
+		{"words after the title name a remix", s(198, "Claude's Plan", "Jeff Guo"), s(198, "Claude's Plan Hardstyle Remix", "Jeff Guo"), false},
 		{"isrc wins", Song{Title: "A", ISRC: "USUM71703861"}, Song{Title: "B", ISRC: "usum71703861"}, true},
 	} {
 		got := Score(c.want, c.have)

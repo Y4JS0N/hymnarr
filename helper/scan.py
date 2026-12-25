@@ -1,0 +1,50 @@
+"""Read the tags of the songs named on standard input, one JSON path per line."""
+import json
+import re
+import sys
+
+import mutagen
+
+UPLOAD = re.compile(r"(?:youtu\.be/|[?&]v=)([A-Za-z0-9_-]{11})")
+NAMES = {
+    "title": ("title", "\xa9nam", "TIT2"),
+    "artist": ("artist", "\xa9ART", "TPE1"),
+    "artists": ("artists", "TXXX:ARTISTS", "TXXX:Artists", "----:com.apple.iTunes:ARTISTS"),
+    "isrc": ("isrc", "TSRC", "----:com.apple.iTunes:ISRC"),
+    "source": ("source", "purl", "comment", "woas", "TXXX:purl", "TXXX:comment", "\xa9cmt"),
+}
+
+
+def values(tags, names):
+    for name in names:
+        try:
+            found = tags.get(name)
+        except (KeyError, ValueError):
+            continue
+        if found is None:
+            continue
+        found = getattr(found, "text", found)
+        found = found if isinstance(found, (list, tuple)) else [found]
+        found = [v.decode("utf-8", "replace") if isinstance(v, bytes) else str(v) for v in found]
+        if any(v.strip() for v in found):
+            yield [v.strip() for v in found if v.strip()]
+
+
+for line in sys.stdin:
+    path = json.loads(line)
+    out = {"path": path}
+    try:
+        song = mutagen.File(path)
+        if song is None:
+            raise ValueError("not a song")
+        tags = song.tags or {}
+        first = lambda key: next(values(tags, NAMES[key]), [])
+        out["seconds"] = song.info.length
+        out["title"] = " ".join(first("title"))
+        out["artists"] = first("artists") or first("artist")
+        out["isrc"] = next(iter(first("isrc")), "")
+        ids = (UPLOAD.search(v) for vs in values(tags, NAMES["source"]) for v in vs)
+        out["upload"] = next((m[1] for m in ids if m), "")
+    except Exception as error:
+        out["error"] = str(error) or type(error).__name__
+    print(json.dumps(out), flush=True)

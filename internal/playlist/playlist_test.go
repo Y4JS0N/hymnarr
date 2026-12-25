@@ -1,0 +1,238 @@
+package playlist
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
+)
+
+func song(id, title string) upload.Track {
+	return upload.Track{Sure: true, Track: spotify.Track{ID: id, Title: title, Artists: []string{"Band"}, Seconds: 200}}
+}
+
+func file(path, title string) library.File {
+	return library.File{Path: path, Title: title, Artists: []string{"Band"}, Seconds: 200}
+}
+
+// site is a playlist elsewhere. asked counts the downloads.
+type site struct {
+	songs []upload.Track
+	down  error
+	fail  map[string]error
+	asked []string
+	inbox string
+	reads int
+}
+
+func (s *site) Read(context.Context, string) (string, string, []upload.Track, error) {
+	s.reads++
+	return "My List", "playlist", s.songs, s.down
+}
+
+func (s *site) Get(_ context.Context, t upload.Track) (upload.Track, fetch.Report, error) {
+	s.asked = append(s.asked, t.ID)
+	if err := s.fail[t.ID]; err != nil {
+		return t, fetch.Report{Source: fetch.Found{Result: ytmusic.Result{ID: "nearnearnea"}}}, err
+	}
+	path := filepath.Join(s.inbox, t.Title+".opus")
+	return t, fetch.Report{Path: path}, os.WriteFile(path, nil, 0o644)
+}
+
+type lab struct {
+	*Syncer
+	site *site
+	now  time.Time
+}
+
+func newLab(t *testing.T, songs ...upload.Track) *lab {
+	l := &lab{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	l.site = &site{songs: songs, inbox: t.TempDir(), fail: map[string]error{}}
+	l.Syncer = &Syncer{State: &State{Fetched: map[string]bool{}}, Library: library.New(nil), Remote: l.site, Inbox: l.site.inbox,
+		Save: func() error { return nil }, Now: func() time.Time { return l.now }, Say: t.Logf}
+	return l
+}
+
+// run syncs once and says which songs were asked for.
+func (l *lab) run(t *testing.T, want error) (string, Counts) {
+	t.Helper()
+	l.site.asked = nil
+	c, err := l.Run(context.Background(), []Source{{Link: "https://example.com/list"}})
+	if !errors.Is(err, want) {
+		t.Fatalf("run: %v, want %v", err, want)
+	}
+	return strings.Join(l.site.asked, " "), c
+}
+
+func (l *lab) titles() string {
+	var out []string
+	for _, x := range l.State.Lists[0].Songs {
+		out = append(out, x.Title)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestOnlyMissingSongsAreFetchedOnce(t *testing.T) {
+	l := newLab(t, song("a", "One"), song("b", "Two"), song("a", "One"))
+	l.Library = library.New([]library.File{file("Band/One.mp3", "One")})
+	if asked, c := l.run(t, nil); asked != "b" || c != (Counts{Songs: 2, Here: 1, Got: 1}) {
+		t.Fatalf("first run asked for %q: %+v", asked, c)
+	}
+	if asked, _ := l.run(t, nil); asked != "" {
+		t.Fatalf("second run asked for %q again", asked)
+	}
+	// The download was filed and the playlist grew.
+	l.Library = library.New([]library.File{file("Band/One.mp3", "One"), file("Band/Two.opus", "Two")})
+	l.site.songs = append(l.site.songs, song("c", "Three"))
+	if asked, c := l.run(t, nil); asked != "c" || c.Here != 2 {
+		t.Fatalf("third run asked for %q: %+v", asked, c)
+	}
+}
+
+func TestNothingIsEverTakenAway(t *testing.T) {
+	l := newLab(t, song("a", "One"), song("b", "Two"), song("c", "Three"))
+	l.Library = library.New([]library.File{file("1", "One"), file("2", "Two"), file("3", "Three"), file("4", "Four")})
+	l.run(t, nil)
+	l.site.songs = []upload.Track{song("d", "Four"), song("c", "Three")}
+	l.run(t, nil)
+	if got := l.titles(); got != "Four Three One Two" {
+		t.Fatalf("order %q", got)
+	}
+	// A playlist that cannot be read, or reads as empty, changes nothing.
+	l.site.down = errors.New("offline")
+	if _, c := l.run(t, nil); c.Unread != 1 || l.titles() != "Four Three One Two" {
+		t.Fatalf("offline: %+v %q", c, l.titles())
+	}
+	l.site.down, l.site.songs = nil, nil
+	if l.run(t, nil); l.titles() != "Four Three One Two" {
+		t.Fatalf("empty: %q", l.titles())
+	}
+	dir := t.TempDir()
+	if err := l.Write(dir, ".."); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "My List.m3u"))
+	if want := "#EXTM3U\n#EXTINF:200,Band - Four\n../4\n"; err != nil || !strings.HasPrefix(string(b), want) || strings.Count(string(b), "../") != 4 {
+		t.Fatalf("%v\n%s", err, b)
+	}
+}
+
+func TestRemovedSongsStayRemoved(t *testing.T) {
+	l := newLab(t, song("a", "One"), song("b", "Two"))
+	l.State.Fetched["b"] = true // from spotdl's list
+	l.Library = library.New([]library.File{file("1", "One")})
+	l.run(t, nil)
+	l.Library = library.New(nil)
+	if asked, c := l.run(t, nil); asked != "" || c.Gone != 2 {
+		t.Fatalf("asked for %q: %+v", asked, c)
+	}
+}
+
+func TestFailuresWaitAndTryAgain(t *testing.T) {
+	l := newLab(t, song("a", "One"), song("b", "Two"))
+	l.site.fail["a"], l.site.fail["b"] = errors.New("refused"), fetch.ErrNoMatch
+	if asked, c := l.run(t, nil); asked != "a b" || c.Failed != 1 || c.NoMatch != 1 {
+		t.Fatalf("asked for %q: %+v", asked, c)
+	}
+	if x := l.State.Lists[0].Songs[1]; !strings.HasSuffix(x.Near, "nearnearnea") {
+		t.Fatalf("the near miss was not kept: %+v", x)
+	}
+	for _, step := range []struct {
+		wait time.Duration
+		want string
+	}{{time.Hour, ""}, {5 * time.Hour, "a"}, {6 * time.Hour, ""}, {6 * time.Hour, "a"}, {7 * 24 * time.Hour, "a b"}} {
+		l.now = l.now.Add(step.wait)
+		if asked, _ := l.run(t, nil); asked != step.want {
+			t.Fatalf("after another %v asked for %q, want %q", step.wait, asked, step.want)
+		}
+	}
+}
+
+func TestARefusingSiteEndsTheRun(t *testing.T) {
+	var songs []upload.Track
+	l := newLab(t)
+	for _, id := range strings.Split("abcdefgh", "") {
+		songs = append(songs, song(id, "Song "+id))
+		l.site.fail[id] = errors.New("refused")
+	}
+	l.site.songs = songs
+	if asked, _ := l.run(t, ErrBlocked); asked != "a b c d e" {
+		t.Fatalf("asked for %q", asked)
+	}
+}
+
+func TestDryAndLimit(t *testing.T) {
+	l := newLab(t, song("a", "One"), song("b", "Two"))
+	l.Dry = true
+	if asked, c := l.run(t, nil); asked != "" || c.Waiting != 2 {
+		t.Fatalf("dry asked for %q: %+v", asked, c)
+	}
+	l.Dry, l.Limit = false, 1
+	if asked, c := l.run(t, nil); asked != "a" || c.Waiting != 1 {
+		t.Fatalf("limit asked for %q: %+v", asked, c)
+	}
+}
+
+func TestUploadsAreKnownByTheirVideo(t *testing.T) {
+	x := song("dQw4w9WgXcQ", "One")
+	x.Link, x.Sure = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", false
+	l := newLab(t, x)
+	l.Library = library.New([]library.File{file("other", "One")})
+	if asked, _ := l.run(t, nil); asked != x.ID {
+		t.Fatal("a doubtful name was taken for a song of the library")
+	}
+	l = newLab(t, x)
+	f := file("remix", "Something else")
+	f.Upload = x.ID
+	l.Library = library.New([]library.File{f})
+	if asked, c := l.run(t, nil); asked != "" || c.Here != 1 {
+		t.Fatalf("asked for %q: %+v", asked, c)
+	}
+}
+
+func TestThrownOutSongsAreNotFetched(t *testing.T) {
+	l := newLab(t, song("a", "One"), song("b", "One (Someone Remix)"))
+	l.Removed = library.New([]library.File{file("trash/One.mp3", "One")})
+	if asked, c := l.run(t, nil); asked != "b" || c.Gone != 1 {
+		t.Fatalf("asked for %q: %+v", asked, c)
+	}
+}
+
+func TestKnownVideosAndRefusals(t *testing.T) {
+	links := []Source{{Link: "https://www.youtube.com/watch?v=aaaaaaaaaaa"}, {Link: "https://www.youtube.com/watch?v=bbbbbbbbbbb"}, {Link: "https://www.youtube.com/watch?v=ccccccccccc"}}
+	l := newLab(t)
+	l.State.Fetched["aaaaaaaaaaa"] = true
+	l.site.down = upload.ErrRefused
+	c, err := l.Run(context.Background(), links)
+	if err != nil || l.site.reads != 1 || c.Gone != 1 || c.Unread != 2 {
+		t.Fatalf("%v, read %d links: %+v", err, l.site.reads, c)
+	}
+	// A download that is refused ends the run and costs the song nothing.
+	l = newLab(t, song("a", "One"), song("b", "Two"))
+	l.site.fail["a"] = upload.ErrRefused
+	for range 2 {
+		if asked, c := l.run(t, upload.ErrRefused); asked != "a" || c.Waiting != 1 {
+			t.Fatalf("asked for %q: %+v", asked, c)
+		}
+	}
+}
+
+func TestSources(t *testing.T) {
+	good, bad := Sources("# list\nGym | A | https://open.spotify.com/intl-de/playlist/0123456789abcdefABCDEF?si=x\n" +
+		"https://youtu.be/abcdefghijk?si=1\nhttps://www.youtube.com/watch?v=abcdefghijk\n\nnot a link\n")
+	if len(good) != 2 || good[0] != (Source{"Gym | A", "https://open.spotify.com/playlist/0123456789abcdefABCDEF"}) || len(bad) != 1 {
+		t.Fatalf("%+v %q", good, bad)
+	}
+	if a := Archive("https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B\nyoutube abcdefghijk\n\nrubbish"); len(a) != 2 || !a["abcdefghijk"] {
+		t.Fatalf("%v", a)
+	}
+}

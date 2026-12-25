@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 # yt-dlp needs a JavaScript runtime for YouTube; deno runs it without file or network access
 COPY --from=deno /deno /usr/local/bin/deno
 COPY --from=build /helper /usr/local/bin/helper
-COPY helper/tag.py /usr/local/lib/tag.py
+COPY helper/tag.py helper/scan.py /usr/local/lib/
 ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1
 USER 1000:1000
 ENTRYPOINT ["helper"]

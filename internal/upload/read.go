@@ -77,6 +77,29 @@ func Parse(raw string) (string, bool) {
 	return "", false
 }
 
+// ErrRefused means YouTube takes this address for a robot. Asking on only
+// makes it last longer.
+var ErrRefused = errors.New("YouTube refuses this internet address for now")
+
+// Reason makes an error of what yt-dlp said.
+func Reason(stderr string) error {
+	if strings.Contains(stderr, "not a bot") || strings.Contains(stderr, "HTTP Error 429") {
+		return ErrRefused
+	}
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	return errors.New(lines[len(lines)-1])
+}
+
+// Single gives the id of the video a cleaned link names, or "" when it names
+// anything else. Such a link never comes to mean another song.
+func Single(link string) string {
+	id, _ := strings.CutPrefix(link, "https://www.youtube.com/watch?v=")
+	if !video.MatchString(id) {
+		return ""
+	}
+	return id
+}
+
 // Read says which songs a link holds, without downloading them.
 func Read(ctx context.Context, link string, known Artists) (List, error) {
 	clean, ok := Parse(link)
@@ -89,8 +112,7 @@ func Read(ctx context.Context, link string, known Artists) (List, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
-		return List{}, fmt.Errorf("cannot read the link: %s", lines[len(lines)-1])
+		return List{}, fmt.Errorf("cannot read the link: %w", Reason(stderr.String()))
 	}
 	return parseInfo(out, known)
 }
