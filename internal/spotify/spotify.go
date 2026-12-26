@@ -1,5 +1,5 @@
 // Package spotify reads track lists from Spotify's web API. It never touches
-// audio: Spotify only says which songs a playlist, album or track holds.
+// audio: Spotify only says which songs a playlist, album, artist or track holds.
 package spotify
 
 import (
@@ -25,6 +25,8 @@ type Client struct {
 	mu      sync.Mutex
 	token   string
 	expires time.Time
+	albums  map[string][]track // songs by album, see onAlbum
+	codes   map[string]string  // ISRCs by song
 }
 
 // Track is one song as Spotify describes it.
@@ -52,7 +54,7 @@ type List struct {
 	Skipped int `json:"skipped"`
 }
 
-var link = regexp.MustCompile(`^https://open\.spotify\.com/(?:intl-[a-z]+/)?(track|album|playlist)/([A-Za-z0-9]{10,40})(?:[?#].*)?$`)
+var link = regexp.MustCompile(`^https://open\.spotify\.com/(?:intl-[a-z]+/)?(track|album|artist|playlist)/([A-Za-z0-9]{10,40})(?:[?#].*)?$`)
 
 // Parse splits a Spotify link. ok is false for anything else.
 func Parse(raw string) (kind, id string, ok bool) {
@@ -71,8 +73,11 @@ type named struct {
 	Name string `json:"name"`
 }
 type album struct {
+	ID      string  `json:"id"`
+	Type    string  `json:"album_type"`
 	Name    string  `json:"name"`
 	Date    string  `json:"release_date"`
+	Songs   int     `json:"total_tracks"`
 	Artists []named `json:"artists"`
 	Images  []image `json:"images"`
 }
@@ -119,7 +124,7 @@ func (t track) out(a *album) Track {
 func (c *Client) Read(ctx context.Context, raw string) (List, error) {
 	kind, id, ok := Parse(raw)
 	if !ok {
-		return List{}, errors.New("not a Spotify track, album or playlist link")
+		return List{}, errors.New("not a Spotify track, album, artist or playlist link")
 	}
 	l := List{Kind: kind, ID: id}
 	switch kind {
@@ -138,6 +143,8 @@ func (c *Client) Read(ctx context.Context, raw string) (List, error) {
 		l.Name = a.Name
 		err := pages(ctx, c, "/albums/"+id+"/tracks?limit=50", func(t track) { l.add(t, &a) })
 		return l, err
+	case "artist":
+		return c.artist(ctx, id)
 	}
 	var p named
 	if err := c.get(ctx, "/playlists/"+id+"?fields=name", &p); err != nil {
@@ -177,12 +184,16 @@ func pages[T any](ctx context.Context, c *Client, path string, each func(T)) err
 			Items []T `json:"items"`
 			Total int `json:"total"`
 		}
+		page.Total = -1
 		sep := "&offset="
 		if err := c.get(ctx, path+sep+strconv.Itoa(seen), &page); err != nil {
 			return err
 		}
 		if total < 0 {
 			total = page.Total
+		}
+		if page.Total < 0 || page.Total != total {
+			return errors.New("Spotify's list changed while it was read")
 		}
 		for _, i := range page.Items {
 			each(i)
@@ -195,6 +206,16 @@ func pages[T any](ctx context.Context, c *Client, path string, each func(T)) err
 			return fmt.Errorf("Spotify sent %d of %d songs", seen, total)
 		}
 	}
+}
+
+// status is an answer other than 200.
+type status int
+
+func (s status) Error() string {
+	if s == http.StatusNotFound {
+		return "Spotify doesn't know this link, or it is private"
+	}
+	return fmt.Sprintf("Spotify answered %d", int(s))
 }
 
 func (c *Client) get(ctx context.Context, path string, out any) error {
@@ -225,7 +246,8 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 			return json.Unmarshal(body, out)
 		case (res.StatusCode == 429 || res.StatusCode >= 500) && try < 4:
 			wait, _ := strconv.Atoi(res.Header.Get("Retry-After"))
-			if wait > 120 {
+			// With the quota used up, asking again soon is no use.
+			if wait > 120 || res.StatusCode == 429 && strings.Contains(string(body), `"QUOTA_EXCEEDED"`) {
 				return fmt.Errorf("Spotify asks to wait %d seconds", wait)
 			}
 			select {
@@ -233,10 +255,8 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 				return ctx.Err()
 			case <-time.After(time.Duration(max(wait, 1<<try)) * time.Second):
 			}
-		case res.StatusCode == 404:
-			return errors.New("Spotify doesn't know this link, or it is private")
 		default:
-			return fmt.Errorf("Spotify answered %d", res.StatusCode)
+			return status(res.StatusCode)
 		}
 	}
 }

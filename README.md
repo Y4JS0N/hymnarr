@@ -2,10 +2,11 @@
 
 Keeps a music library in step with playlists on Spotify and YouTube. Paste a link in HolyArrs; new songs are found on YouTube, tagged and filed. Work in progress, not published yet.
 
-- **Reads** playlists, albums and songs from Spotify, YouTube, SoundCloud and Bandcamp.
+- **Reads** playlists, albums and songs from Spotify, YouTube, SoundCloud and Bandcamp, and all songs of an artist on Spotify.
 - **Only adds.** A song taken off a playlist stays. A song you deleted from the library is not fetched again unless you ask for it.
 - **Takes no wrong song.** Remixes, live and sped up versions are told apart. When no upload is a sure match, the page shows the closest one and you decide.
 - **Knows what you have.** Songs already in the library, from Lidarr for example, are used as they are.
+- **Shows doubles.** Lists songs that are in the library more than once, with folder, length and size. It never deletes one.
 - **Files like Lidarr:** `Artist/Album (Year)/01 Title.opus`, or `Artist/Singles` for songs without an album. No file is ever replaced.
 - **Tags** cover, synced lyrics, genre and volume, and writes `.m3u` playlists.
 

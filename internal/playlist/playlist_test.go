@@ -236,6 +236,10 @@ func TestSources(t *testing.T) {
 	if len(good) != 2 || good[0] != (Source{"Gym | A", "https://open.spotify.com/playlist/0123456789abcdefABCDEF"}) || len(bad) != 1 {
 		t.Fatalf("%+v %q", good, bad)
 	}
+	good, bad = Sources("https://open.spotify.com/intl-de/artist/abcdefABCDEF0123456789?si=x\nhttps://open.spotify.com/artist/abcdefABCDEF0123456789")
+	if len(good) != 1 || good[0].Link != "https://open.spotify.com/artist/abcdefABCDEF0123456789" || len(bad) != 0 {
+		t.Fatalf("%+v %q", good, bad)
+	}
 	if a := Archive("https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B\nyoutube abcdefghijk\n\nrubbish"); len(a) != 2 || !a["abcdefghijk"] {
 		t.Fatalf("%v", a)
 	}
