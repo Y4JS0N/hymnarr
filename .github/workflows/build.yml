@@ -1,0 +1,92 @@
+name: Build
+# Tag v1.2.3 publishes :1.2.3, and :latest if no newer version exists. A test
+# version such as v1.3.0-beta is never :latest. Main publishes :edge. Every Monday
+# the newest version is built again, because yt-dlp has to keep up with YouTube.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  schedule: [{ cron: "17 4 * * 1" }]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    outputs:
+      ref: ${{ steps.pick.outputs.ref }}
+      tags: ${{ steps.pick.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - id: pick
+        name: Choose what to build
+        run: |
+          newest=$(git tag --list 'v*' --sort=-v:refname | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+          version=
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/tags/v*) version=${GITHUB_REF#refs/tags/} ;;
+            schedule:*|workflow_dispatch:*)
+              version=$newest
+              [ -n "$version" ] || git checkout -q origin/main ;;
+          esac
+          tags=edge
+          if [ -n "$version" ]; then
+            git checkout -q "refs/tags/$version"
+            tags=${version#v}
+            if [ "$version" = "$newest" ]; then tags="$tags latest"; fi
+          fi
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27", cache: false }
+      - run: test -z "$(gofmt -l .)" && go vet ./... && go test -race ./...
+      - run: CGO_ENABLED=0 go build -o /dev/null .
+  image:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions: { contents: read, packages: write }
+    outputs: # one per build, so that a later run cannot swap them
+      amd64: ${{ steps.push.outputs.amd64 }}
+      arm64: ${{ steps.push.outputs.arm64 }}
+    env:
+      IMAGE: ghcr.io/y4js0n/hymnarr-helper:build-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ needs.test.outputs.ref }}", persist-credentials: false }
+      - run: docker build --pull -f helper/Dockerfile -t "$IMAGE" .
+      - run: helper/check.sh "$IMAGE"
+      - id: push
+        if: github.event_name != 'pull_request'
+        env: { TOKEN: "${{ github.token }}", ARCH: "${{ matrix.arch }}" }
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          image=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "$ARCH=$image" >> "$GITHUB_OUTPUT"
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: [test, image]
+    runs-on: ubuntu-24.04
+    permissions: { packages: write }
+    env:
+      IMAGE: ghcr.io/y4js0n/hymnarr-helper
+      TAGS: ${{ needs.test.outputs.tags }}
+      TOKEN: ${{ github.token }}
+      AMD64: ${{ needs.image.outputs.amd64 }}
+      ARM64: ${{ needs.image.outputs.arm64 }}
+    steps:
+      - name: Join both builds under one name
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          names=()
+          for tag in $TAGS; do names+=(-t "$IMAGE:$tag"); done
+          docker buildx imagetools create "${names[@]}" "$AMD64" "$ARM64"

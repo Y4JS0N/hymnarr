@@ -70,6 +70,13 @@ func serve(ctx context.Context, args []string, known upload.Artists) error {
 	if err := os.MkdirAll(v.desk, 0o755); err != nil {
 		return err
 	}
+	needed := []string{v.desk, v.state}
+	if !v.dry {
+		needed = append(needed, v.inbox)
+	}
+	if err := writable(needed...); err != nil {
+		return err
+	}
 	s, sources, err := v.syncer()
 	if err != nil {
 		return err
@@ -86,6 +93,22 @@ func serve(ctx context.Context, args []string, known upload.Artists) error {
 	}
 	v.status.Running, v.status.Alive = false, time.Time{} // so the page says so at once
 	return desk.Publish(v.desk, &v.status)
+}
+
+// writable says which folder the helper may not write to. Docker makes a missing
+// folder for root, so this is the first thing to go wrong in a new setup.
+func writable(dirs ...string) error {
+	for _, dir := range dirs {
+		f, err := os.CreateTemp(dir, ".try-*")
+		if err != nil {
+			return fmt.Errorf("cannot write to the folder %s as user %d; make it yourself and give it to that user: %w", dir, os.Getuid(), err)
+		}
+		f.Close()
+		if err := os.Remove(f.Name()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // between runs before each step of a sync and says whether to end it.

@@ -99,6 +99,10 @@ func (s *Syncer) Write(dir, up string) error {
 			s.Say("%s was not written by this program, so it stays as it is", path)
 			continue
 		}
+		// Only this folder, not those above it: they may be on a disk that is gone.
+		if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
 		if err := library.Replace(path, []byte(text)); err != nil {
 			return err
 		}

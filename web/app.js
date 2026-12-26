@@ -34,7 +34,12 @@ function load(address) {
 
 const page = {
   show(s) { status = s; trouble = ''; settle(); draw(); },
-  same(s) { status.alive = s.alive; trouble = ''; head(); expire(); },
+  same(s) {
+    const back = trouble;
+    status.alive = s.alive; trouble = '';
+    back ? draw() : head();
+    expire();
+  },
   trouble(t) { trouble = t; draw(); },
   left(n) { if (n.error) finish(n.id, n.error); },
 };
@@ -111,6 +116,7 @@ function ago(iso) {
 const length = (s) => s ? `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}` : '';
 const size = (bytes) => bytes ? `${(bytes / 1e6).toLocaleString(LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB` : '';
 const name = (x) => x.title ? [(x.artists || []).join(', '), x.title].filter(Boolean).join(' – ') : x.upload || W.unnamed;
+const GUIDE = 'https://github.com/Y4JS0N/hymnarr#set-up';
 const watch = (id) => `https://www.youtube.com/watch?v=${id}`;
 
 const alive = () => status && Date.now() - new Date(status.alive) < (status.running ? HELPER_BUSY : HELPER_QUIET);
@@ -127,6 +133,7 @@ function head() {
   let text = W.loading, alarm = '';
   if (trouble === 'no folder') [text, alarm] = ['', W.noFolder];
   else if (trouble) [text, alarm] = ['', W.unreadable];
+  else if (s && !s.version) text = W.notYetSetUp;
   else if (s && !alive()) [text, alarm] = ['', W.noHelper];
   else if (s) {
     text = s.running ? doing(s.doing) : s.last ? W.idle(ago(s.last), ago(s.next)) : W.never;
@@ -135,10 +142,11 @@ function head() {
     else if (!s.spotify) alarm = W.noSpotify;
     if (s.proxy && !s.running) text += ` ${W.proxy}`;
   }
-  $('state').textContent = text;
-  $('alarm').textContent = alarm;
+  // Set only what changed, or a screen reader says it again each time.
+  if ($('state').textContent !== text) $('state').textContent = text;
+  if ($('alarm').textContent !== alarm) $('alarm').textContent = alarm;
   $('alarm').hidden = !alarm;
-  $('sync').disabled = !alive() || s.running || busy('sync');
+  $('sync').disabled = Boolean(trouble) || !alive() || s.running || busy('sync');
 }
 
 // Rows.
@@ -149,13 +157,14 @@ function act(word, key, ask, then, quiet = true) {
 
 function copyButton(link) {
   return el('button', {
-    type: 'button', className: 'quiet', onclick: () => {
+    type: 'button', className: 'quiet', onclick: (e) => {
       // The clipboard is closed to sandboxed pages; copying a selection works.
       const box = el('textarea', { value: link });
       document.body.append(box);
       box.select();
       const ok = document.execCommand('copy');
       box.remove();
+      if (!e.detail) e.target.focus(); // pressed with a key
       if (ok) toast(W.copied);
     },
   }, W.copy);
@@ -304,7 +313,19 @@ function views() {
 // alone unless the person caused the change.
 function draw(asked = false) {
   head();
-  if (!status || trouble) { $('tabs').replaceChildren(); $('view').replaceChildren(); return; }
+  const ready = Boolean(status?.version) && !trouble;
+  $('add').hidden = $('tabs').hidden = !ready;
+  if (!ready) {
+    $('tabs').replaceChildren();
+    $('view').removeAttribute('role');
+    $('view').removeAttribute('aria-labelledby');
+    if (!status || trouble) $('view').replaceChildren();
+    else if (!$('view').querySelector('.guide')) { // drawn once, so a selection in it stays
+      $('view').replaceChildren(el('p', { className: 'setup' }, W.setUp), el('p', { className: 'guide' }, GUIDE), copyButton(GUIDE));
+    }
+    return;
+  }
+  $('view').setAttribute('role', 'tabpanel');
   const v = views();
   if (!tabChosen) tab = v.decide.count ? 'decide' : 'lists';
   $('tabs').replaceChildren(...Object.entries(v).map(([id, { count }]) => el('button', {

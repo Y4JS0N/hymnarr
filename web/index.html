@@ -18,7 +18,7 @@
     <button id="sync" class="quiet" type="button" data-word="syncNow"></button>
   </header>
   <p id="alarm" class="alarm" role="alert" hidden></p>
-  <form id="add">
+  <form id="add" hidden>
     <label for="link" data-word="addLabel"></label>
     <div class="row">
       <input id="link" type="url" required autocomplete="off" spellcheck="false" placeholder="https://open.spotify.com/playlist/…">
@@ -27,8 +27,8 @@
     <p class="hint" data-word="addHint"></p>
   </form>
   <p id="toast" class="toast" role="status" hidden></p>
-  <nav id="tabs" role="tablist"></nav>
-  <section id="view" role="tabpanel" tabindex="-1"></section>
+  <nav id="tabs" role="tablist" hidden></nav>
+  <section id="view" tabindex="-1"></section>
 </main>
 </body>
 </html>

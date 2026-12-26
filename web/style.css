@@ -36,7 +36,7 @@ form#add label { display: block; font-weight: 600; margin-bottom: 6px; }
 form .hint { margin-top: 6px; }
 .alarm, .toast { margin-top: 16px; padding: 12px 14px; border-radius: var(--ha-radius, 12px); background: var(--ha-surface-2, #f2f2f4); }
 .alarm { border: 1px solid var(--ha-warn, #b26a00); }
-.toast { margin: 0 0 16px; }
+.toast { margin-bottom: 16px; }
 .toast.bad { border: 1px solid var(--ha-bad, #c4262e); }
 
 nav { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--ha-line, #dcdce0); }
@@ -64,6 +64,8 @@ a { color: var(--ha-accent-text, #b3261e); }
 .edit label { font-size: 13px; color: var(--ha-text-muted, #6e6e73); }
 .edit .acts { grid-column: 1 / -1; }
 .empty { padding: 40px 0; text-align: center; color: var(--ha-text-muted, #6e6e73); }
+.setup { margin-top: 24px; max-width: 60ch; }
+.guide { margin: 12px 0; font-weight: 600; overflow-wrap: anywhere; }
 .find { margin: 16px 0 4px; }
 .more { margin-top: 16px; }
 

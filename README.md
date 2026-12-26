@@ -1,6 +1,6 @@
 # Hymnarr for HolyArrs
 
-Keeps a music library in step with playlists on Spotify and YouTube. Paste a link in HolyArrs; new songs are found on YouTube, tagged and filed. Work in progress, not published yet.
+Keeps a music library in step with playlists on Spotify and YouTube. Paste a link in HolyArrs; new songs are found on YouTube, tagged and filed. Work in progress and not published yet, so the image and the Plugins page entry below do not exist for now; see [Development](#development).
 
 - **Reads** playlists, albums and songs from Spotify, YouTube, SoundCloud and Bandcamp, and all songs of an artist on Spotify.
 - **Only adds.** A song taken off a playlist stays. A song you deleted from the library is not fetched again unless you ask for it.
@@ -14,26 +14,50 @@ Keeps a music library in step with playlists on Spotify and YouTube. Paste a lin
 
 A HolyArrs plugin may not run other programs, and downloading needs yt-dlp and ffmpeg. So there is a **plugin**, which is the page, and a **helper**, a container that does the work. They talk through one shared folder and open no port.
 
+## Set up
+
+You need HolyArrs 1.4 or newer in Docker, on a computer with an Intel, AMD or 64-bit ARM processor.
+
+**1. Make the folders** next to your `compose.yml`, as the user HolyArrs runs as (its `PUID`, usually 1000). If Docker or root makes them, the helper cannot write there and stops; `sudo chown -R 1000:1000 hymnarr` puts that right.
+
+```sh
+mkdir -p hymnarr/desk hymnarr/state hymnarr/inbox
+```
+
+**2. Add the helper** to `compose.yml`, and give HolyArrs the `desk` folder too. Change `/path/to/music` to your music folder, which must exist and belong to the same user.
+
 ```yaml
 services:
-  holyarrs:
+  holyarrs:                       # you have this already; add the one line
     volumes:
-      - ./desk:/desk            # shared folder
+      - ./hymnarr/desk:/desk
+
   hymnarr-helper:
-    build: { context: ., dockerfile: helper/Dockerfile }
-    user: "1000:1000"           # the same user as HolyArrs
-    environment: [SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET]
+    image: ghcr.io/y4js0n/hymnarr-helper
+    restart: unless-stopped
+    user: "1000:1000"             # PUID and PGID of HolyArrs
+    environment:
+      SPOTIFY_CLIENT_ID: ""       # only for Spotify links, see below
+      SPOTIFY_CLIENT_SECRET: ""
     command: serve -file -playlists /music/_playlists
     volumes:
-      - ./desk:/desk
-      - ./state:/state          # what it remembers
-      - ./inbox:/inbox          # downloads on their way
+      - ./hymnarr/desk:/desk      # shared with the plugin
+      - ./hymnarr/state:/state    # what it remembers
+      - ./hymnarr/inbox:/inbox    # downloads on their way
       - /path/to/music:/music
 ```
 
-For Spotify links, make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and pass its id and secret. Other links need no account.
+Is your music folder still empty? Then add `-new-library` to the end of `command`.
 
-Then build the plugin with `CGO_ENABLED=0 go build -o plugin .`, put it with `holyarrs-plugin.json` into `<config>/plugins/_dev/hymnarr/`, turn on developer mode on the Plugins page, install it and choose `/desk` as its folder.
+**3. Start it** with `docker compose up -d`.
+
+**4. Install Hymnarr** on the Plugins page of HolyArrs and choose `/desk` as its folder. Open Hymnarr and paste a link.
+
+**Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account.
+
+**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp. If downloads start to fail, update first.
+
+**Something wrong?** `docker compose logs hymnarr-helper` says what.
 
 ## Connection and pace
 
@@ -43,7 +67,7 @@ YouTube refuses many VPN addresses, and any address that asks too fast. The sett
 
 ## Options
 
-`helper serve -h` lists every option, such as `-every`, `-limit`, `-dry`, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp.
+These go to the end of `command`. `docker compose run --rm hymnarr-helper serve -h` lists them all, such as `-dry` to download nothing, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp. How many songs and how often is set in the plugin.
 
 - `-take-over`: replace `.m3u` files another program wrote, if they are named like a playlist here. Without it they stay as they are.
 - `-new-library`: start with an empty library. Without it the helper takes an empty library folder for a disk that is not mounted, and stops.
@@ -51,7 +75,13 @@ YouTube refuses many VPN addresses, and any address that asks too fast. The sett
 
 ## Development
 
-`go test ./...` needs nothing else. The plugin is in the root folder, the helper in `cmd/helper` and `helper`. Written with Claude.
+`go test ./...` needs nothing else. The plugin is in the root folder, the helper in `cmd/helper` and `helper`.
+
+- **Helper:** `docker build -f helper/Dockerfile -t hymnarr-helper .`, then `helper/check.sh hymnarr-helper` starts it once without internet.
+- **Plugin:** `CGO_ENABLED=0 go build -o plugin .`, put it with `holyarrs-plugin.json` and `icon.svg` into `<config>/plugins/_dev/hymnarr/`, and turn on developer mode on the Plugins page, install it there and choose `/desk`.
+- **Images:** GitHub builds `:edge` from main, and `:latest` from the newest version tag.
+
+Written with Claude.
 
 ## Websites it uses
 

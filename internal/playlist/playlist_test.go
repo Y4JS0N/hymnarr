@@ -274,3 +274,14 @@ func TestDownloadsAreFiled(t *testing.T) {
 		t.Errorf("after removal: asked %q, %+v", asked, c)
 	}
 }
+
+func TestWriteMakesItsFolder(t *testing.T) {
+	root := t.TempDir()
+	s := &Syncer{Library: library.New(nil), Save: func() error { return nil }, State: &State{Lists: []*List{{Source: Source{Name: "Mix"}, Kind: "playlist", Songs: []*Song{{}}}}}}
+	if err := s.Write(filepath.Join(root, "_playlists"), ".."); err != nil {
+		t.Error(err)
+	}
+	if err := s.Write(filepath.Join(root, "gone", "_playlists"), ".."); err == nil {
+		t.Error("made a folder on a disk that is not there")
+	}
+}
