@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
@@ -36,34 +37,44 @@ var ErrAway = errors.New("the library is not there, so its disk is probably gone
 
 // Put moves name from the inbox to its place in the library and tells lib.
 func (s *Shelf) Put(name string, t upload.Track, lib *library.Library) (string, error) {
+	to, _, err := s.put(name, t, lib, "")
+	return to, err
+}
+
+// put is Put for a song that may be in the library already, at own. If that
+// is where it belongs it takes that file's place, and stayed is true.
+func (s *Shelf) put(name string, t upload.Track, lib *library.Library, own string) (to string, stayed bool, err error) {
 	if !s.there(lib) {
-		return "", ErrAway
+		return "", false, ErrAway
 	}
 	artist, err := existing(s.Root, artistFolder(t), sameName)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	album := "Singles"
 	if t.Album != "" {
 		if album, err = existing(filepath.Join(s.Root, artist), albumFolder(t), sameAlbum); err != nil {
-			return "", err
+			return "", false, err
 		}
 	}
 	dir := filepath.Join(s.Root, artist, album)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+		return "", false, err
 	}
 	from := filepath.Join(s.Inbox, name)
-	file, err := move(from, dir, songName(t), filepath.Ext(name))
+	file, stayed, err := move(from, dir, songName(t), filepath.Ext(name), filepath.Join(s.Root, filepath.FromSlash(own)))
 	if err != nil {
-		return "", err
+		return "", false, err
+	}
+	if stayed {
+		lib.Remove(own)
 	}
 	f := library.File{Path: path.Join(artist, album, file), Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}
 	if t.Link != "" {
 		f.Upload = t.ID
 	}
 	lib.Add(f)
-	return f.Path, nil
+	return f.Path, stayed, nil
 }
 
 // Move gives a song in the library new names and the place that goes with
@@ -82,9 +93,9 @@ func (s *Shelf) Move(at string, t upload.Track, lib *library.Library, rename fun
 	if err := rename(filepath.Join(work, name)); err != nil {
 		return "", err
 	}
-	to, err := (&Shelf{Root: s.Root, Inbox: work}).Put(name, t, lib)
-	if err != nil {
-		return "", err
+	to, stayed, err := (&Shelf{Root: s.Root, Inbox: work}).put(name, t, lib, at)
+	if err != nil || stayed {
+		return to, err
 	}
 	if err := os.Remove(old); err != nil {
 		return "", fmt.Errorf("the song is in both places: %w", err)
@@ -118,11 +129,13 @@ func (s *Shelf) SetAside(name string) error {
 		return err
 	}
 	ext := filepath.Ext(name)
-	_, err := move(filepath.Join(s.Inbox, name), dir, strings.TrimSuffix(name, ext), ext)
+	_, _, err := move(filepath.Join(s.Inbox, name), dir, strings.TrimSuffix(name, ext), ext, "")
 	return err
 }
 
-// there says whether at least one of a few known songs is still on disk.
+// there says whether at least one of a few known songs is still on disk. None
+// are known only in a library the owner called new, as a scan refuses any
+// other without songs.
 func (s *Shelf) there(lib *library.Library) bool {
 	if _, err := os.Stat(s.Root); err != nil {
 		return false
@@ -183,7 +196,7 @@ func existing(dir, want string, same func(a, b string) bool) (string, error) {
 	found := ""
 	for _, e := range entries {
 		switch {
-		case !e.IsDir() || strings.HasPrefix(e.Name(), "."):
+		case !e.IsDir() || strings.HasPrefix(e.Name(), ".") || !utf8.ValidString(e.Name()): // scans skip those too
 		case e.Name() == want:
 			return want, nil
 		case found == "" && same(e.Name(), want), strings.EqualFold(e.Name(), want):
@@ -222,20 +235,21 @@ func split(folder string) (string, int) {
 
 // move copies a file into dir and removes the original once the copy is safe,
 // since the inbox is often on another disk. The copy gets a hidden name until
-// it is whole, so players never see half a song.
-func move(from, dir, name, ext string) (string, error) {
+// it is whole, so players never see half a song. stayed says that it took the
+// place of the file own, see claim.
+func move(from, dir, name, ext, own string) (file string, stayed bool, err error) {
 	in, err := os.Open(from)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer in.Close()
 	info, err := in.Stat()
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	out, err := os.CreateTemp(dir, ".new-*"+ext)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer os.Remove(out.Name())
 	n, err := io.Copy(out, in)
@@ -243,34 +257,53 @@ func move(from, dir, name, ext string) (string, error) {
 		err = io.ErrUnexpectedEOF
 	}
 	if err := errors.Join(err, out.Chmod(0o644), out.Sync(), out.Close()); err != nil {
-		return "", fmt.Errorf("copy: %w", err)
+		return "", false, fmt.Errorf("copy: %w", err)
 	}
-	file, err := claim(dir, name, ext)
+	file, stayed, err = claim(dir, name, ext, own)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if err := os.Rename(out.Name(), filepath.Join(dir, file)); err != nil {
-		os.Remove(filepath.Join(dir, file)) // the empty file from claim
-		return "", err
+		if !stayed {
+			os.Remove(filepath.Join(dir, file)) // the empty file from claim
+		}
+		return "", false, err
 	}
-	return file, os.Remove(from)
+	return file, stayed, os.Remove(from)
 }
 
 // claim creates an empty file under the first free name. Creating it is the
-// one way to be sure of a name that also works on network shares.
-func claim(dir, name, ext string) (string, error) {
+// one way to be sure of a name that also works on network shares. The file own
+// is the same song under its old name, so its place counts as free; stayed
+// then says that nothing was created.
+func claim(dir, name, ext, own string) (file string, stayed bool, err error) {
 	for i := 1; i < 100; i++ {
 		file := name + ext
 		if i > 1 {
 			file = fmt.Sprintf("%s (%d)%s", name, i, ext)
 		}
-		f, err := os.OpenFile(filepath.Join(dir, file), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		at := filepath.Join(dir, file)
+		f, err := os.OpenFile(at, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err == nil {
-			return file, f.Close()
+			return file, false, f.Close()
 		}
 		if !errors.Is(err, fs.ErrExist) {
-			return "", err
+			return "", false, err
+		}
+		if sameFile(at, own) {
+			return file, true, nil
 		}
 	}
-	return "", fmt.Errorf("too many songs named %q", name)
+	return "", false, fmt.Errorf("too many songs named %q", name)
+}
+
+// sameFile says whether two paths are one file. Many shares do not tell upper from
+// lower case, so the spelling may differ.
+func sameFile(a, b string) bool {
+	if a == b || !strings.EqualFold(a, b) {
+		return a == b
+	}
+	x, errX := os.Lstat(a)
+	y, errY := os.Lstat(b)
+	return errX == nil && errY == nil && os.SameFile(x, y)
 }

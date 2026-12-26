@@ -28,10 +28,10 @@ func (f *files) Set(s string) error { *f = append(*f, s); return nil }
 
 // folders and lists a run needs, from the command line.
 type options struct {
-	lists, archives                       files
-	music, inbox, state, out, up, removed string
-	limit                                 int
-	dry, filing                           bool
+	lists, archives, removed     files
+	music, inbox, state, out, up string
+	limit                        int
+	dry, takeOver, filing, fresh bool
 }
 
 func (o *options) flags(name string) *flag.FlagSet {
@@ -43,8 +43,10 @@ func (o *options) flags(name string) *flag.FlagSet {
 	set.StringVar(&o.inbox, "inbox", "/inbox", "folder for downloads")
 	set.StringVar(&o.state, "state", "/state", "folder for what is remembered between runs")
 	set.StringVar(&o.out, "playlists", "", "folder for the .m3u files; none are written without it")
+	set.BoolVar(&o.takeOver, "take-over", false, "replace .m3u files of another program that are named like a playlist here")
 	set.StringVar(&o.up, "up", "..", "way from that folder to the library")
-	set.StringVar(&o.removed, "removed", "", "folder of songs someone threw out; those are never fetched again")
+	set.Var(&o.removed, "removed", "folder of songs someone threw out; those are never fetched again, even once it is emptied; may be repeated")
+	set.BoolVar(&o.fresh, "new-library", false, "the library may be empty; without this an empty one counts as a disk that is not there")
 	set.IntVar(&o.limit, "limit", 0, "the most downloads in one run; 0 means no limit")
 	set.BoolVar(&o.dry, "dry", false, "download nothing, only say what would happen")
 	return set
@@ -78,7 +80,7 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 		}
 		maps.Copy(st.Fetched, playlist.Archive(string(b)))
 	}
-	s := &playlist.Syncer{State: st, Now: time.Now, Dry: o.dry, Limit: o.limit, Inbox: o.inbox, Say: say,
+	s := &playlist.Syncer{State: st, Now: time.Now, Dry: o.dry, Limit: o.limit, Inbox: o.inbox, TakeOver: o.takeOver, Say: say,
 		Save: func() error { return library.Save(memory, st) }}
 	if o.filing {
 		s.Shelf = &shelf.Shelf{Root: o.music, Inbox: o.inbox}
@@ -88,13 +90,14 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 
 // scan reads what is in the library now.
 func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Artists) error {
-	lib, err := library.Scan(ctx, o.music, filepath.Join(o.state, "library.json"), "/usr/local/lib/scan.py")
+	scanner := library.Scanner{Reader: "/usr/local/lib/scan.py", New: o.fresh, Say: say}
+	lib, err := scanner.Library(ctx, o.music, filepath.Join(o.state, "library.json"))
 	if err != nil {
 		return err
 	}
 	var thrown *library.Library
-	if o.removed != "" {
-		if thrown, err = library.Scan(ctx, o.removed, filepath.Join(o.state, "removed.json"), "/usr/local/lib/scan.py"); err != nil {
+	if len(o.removed) > 0 {
+		if thrown, err = scanner.Removed(ctx, o.removed, filepath.Join(o.state, "removed.json")); err != nil {
 			return err
 		}
 	}
@@ -155,16 +158,21 @@ type remote struct {
 }
 
 func (r *remote) Read(ctx context.Context, link string) (string, string, []upload.Track, error) {
+	l, err := r.list(ctx, link)
+	return l.Name, l.Kind, l.Tracks, err
+}
+
+// list reads a link of any site.
+func (r *remote) list(ctx context.Context, link string) (upload.List, error) {
 	if _, _, ok := spotify.Parse(link); !ok {
-		l, err := upload.Read(ctx, link, r.known)
-		return l.Name, l.Kind, l.Tracks, err
+		return upload.Read(ctx, link, r.known)
 	}
 	l, err := r.spotify.Read(ctx, link)
-	var out []upload.Track
+	out := upload.List{Kind: l.Kind, ID: l.ID, Name: l.Name, Skipped: l.Skipped}
 	for _, t := range l.Tracks {
-		out = append(out, upload.Track{Track: t, Sure: true})
+		out.Tracks = append(out.Tracks, upload.Track{Track: t, Sure: true})
 	}
-	return l.Name, l.Kind, out, err
+	return out, err
 }
 
 func (r *remote) Get(ctx context.Context, x *playlist.Song) (upload.Track, fetch.Report, error) {

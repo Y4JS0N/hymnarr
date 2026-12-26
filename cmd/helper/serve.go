@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -47,6 +49,7 @@ type server struct {
 	got     time.Time     // when the last download began
 	start   desk.Settings // from the command line, used until the plugin saves its own
 	now     desk.Settings // in use
+	chosen  bool          // the plugin has saved settings, see remember
 	bad     error         // why the settings cannot be used; nothing goes out until they can
 
 	seen    *library.Library // the library last searched for songs it has twice
@@ -111,6 +114,9 @@ func (v *server) between(ctx context.Context, doing string) bool {
 // settings takes over what the owner chose and says whether it changed.
 func (v *server) settings() bool {
 	s, found, err := desk.ReadSettings(v.desk)
+	if err == nil {
+		err = v.remember(found)
+	}
 	if err == nil && !found {
 		s = v.start
 	}
@@ -126,6 +132,30 @@ func (v *server) settings() bool {
 	v.bad, v.now, v.status.Proxy = nil, s, s.Proxy != ""
 	v.Limit, v.pause, v.every = s.Limit, time.Duration(s.Pause)*time.Second, time.Duration(s.Hours)*time.Hour
 	return changed
+}
+
+var errNoSettings = errors.New("the settings the plugin saved are gone from the shared folder, and maybe a proxy with them; turn the plugin off and on again to save them")
+
+// remember notes in the state folder that the plugin has saved settings. If
+// they vanish later, going on without them could mean going on without the
+// proxy. The note does not hold the settings themselves.
+func (v *server) remember(found bool) error {
+	note := filepath.Join(v.state, "settings-saved")
+	switch {
+	case found && v.chosen:
+		return nil
+	case found:
+		err := library.Replace(note, []byte("The plugin has saved settings. Without them the helper stops.\n"))
+		v.chosen = err == nil
+		return err
+	case !v.chosen:
+		if _, err := os.Stat(note); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+	return errNoSettings
 }
 
 // run does one run and settles when the next one is.

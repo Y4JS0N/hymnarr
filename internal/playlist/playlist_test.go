@@ -125,7 +125,7 @@ func TestNothingIsEverTakenAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "My List.m3u"))
-	if want := "#EXTM3U\n#EXTINF:200,Band - Four\n../4\n"; err != nil || !strings.HasPrefix(string(b), want) || strings.Count(string(b), "../") != 4 {
+	if want := header + mark + "#EXTINF:200,Band - Four\n../4\n"; err != nil || !strings.HasPrefix(string(b), want) || strings.Count(string(b), "../") != 4 {
 		t.Fatalf("%v\n%s", err, b)
 	}
 }

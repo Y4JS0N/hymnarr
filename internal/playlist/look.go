@@ -1,0 +1,212 @@
+package playlist
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
+)
+
+// names are what the song may be searched by, or nil: a doubtful name could
+// find the wrong song.
+func (x *Song) names() *match.Song {
+	if x.Title == "" || x.Link != "" && !x.Sure {
+		return nil
+	}
+	return &match.Song{Title: x.Title, Artists: x.Artists, Seconds: x.Seconds, ISRC: x.ISRC}
+}
+
+// past holds the names of all songs that were ever fetched. One recording has
+// many ids, such as that of the single and that of the album. The names come
+// from the lists, which keep every song, so nothing more needs to be saved.
+type past struct {
+	at    map[string]int
+	ids   []string
+	songs []match.Prepared
+}
+
+func (p *past) add(x *Song) {
+	n := x.names()
+	if n == nil {
+		return
+	}
+	i, ok := p.at[x.ID]
+	if !ok {
+		i = len(p.ids)
+		p.at[x.ID] = i
+		p.ids, p.songs = append(p.ids, x.ID), append(p.songs, match.Prepared{})
+	}
+	p.songs[i] = match.Prepare(*n)
+}
+
+func (s *Syncer) recall() {
+	s.past = past{at: map[string]int{}}
+	for _, l := range s.State.Lists {
+		for _, x := range l.Songs {
+			if s.State.Fetched[x.ID] {
+				s.past.add(x)
+			}
+		}
+	}
+}
+
+// fetched remembers that the song was in the library or downloaded once.
+func (s *Syncer) fetched(x *Song) {
+	s.State.Fetched[x.ID] = true
+	if s.past.at != nil { // else the next run recalls it
+		s.past.add(x)
+	}
+}
+
+// twin looks for a song with another id that is the same recording and was
+// fetched before. It prefers one that is still there, and else returns one
+// that is gone.
+func (s *Syncer) twin(id string, want *match.Song) (found *Song) {
+	if want == nil {
+		return nil
+	}
+	w := match.Prepare(*want)
+	for i, p := range s.past.songs {
+		w.ISRC = want.ISRC
+		if want.Seconds > 0 && p.Seconds > 0 && math.Abs(want.Seconds-p.Seconds) > 15 {
+			w.ISRC = "" // some labels give two songs one code, so the names decide
+		}
+		if s.past.ids[i] == id || w.Score(p) < match.Accept {
+			continue
+		}
+		for _, l := range s.State.Lists {
+			for _, x := range l.Songs {
+				switch {
+				case x.ID != s.past.ids[i]:
+				case x.State == Here && s.Library.Has(x.Path):
+					return x
+				case x.State == Got && s.waiting(x.Path):
+					found = x
+				case found == nil:
+					found = &Song{State: Gone}
+				}
+			}
+		}
+	}
+	return found
+}
+
+// known says whether a video was ever downloaded, by this or by hand.
+func (s *Syncer) known(id string) bool {
+	_, ok := s.Library.Upload(id)
+	return ok || s.State.Fetched[id] || s.removed(id, nil)
+}
+
+func (s *Syncer) removed(id string, want *match.Song) bool {
+	if s.Removed == nil {
+		return false
+	}
+	_, ok := s.Removed.Upload(id)
+	if !ok && want != nil {
+		_, ok = s.Removed.Find(*want)
+	}
+	return ok
+}
+
+// look checks what the library says about a song, without downloading.
+func (s *Syncer) look(x *Song) {
+	if x.State == Here && s.Library.Has(x.Path) {
+		return
+	}
+	want := x.names()
+	path, ok := s.Library.Upload(x.ID)
+	if !ok && want != nil {
+		path, ok = s.Library.Find(*want)
+	}
+	waits := x.State == Got && s.waiting(x.Path)
+	var twin *Song
+	if !ok && !waits && (x.State == Got || !s.State.Fetched[x.ID]) {
+		if twin = s.twin(x.ID, want); twin != nil && twin.State == Here {
+			path, ok = twin.Path, true
+		}
+	}
+	switch {
+	case ok:
+		s.here(x, path)
+	case waits:
+	case x.Want || x.Pick != "":
+		if x.State == Gone || x.State == Here {
+			x.State, x.Path = "", ""
+		}
+	case twin != nil && twin.State == Got: // one download will do for both
+		x.State, x.Path = Got, twin.Path
+	case twin != nil || s.State.Fetched[x.ID] || s.removed(x.ID, want):
+		x.State, x.Path = Gone, ""
+	}
+}
+
+// here notes where in the library the song is.
+func (s *Syncer) here(x *Song, path string) {
+	s.spare(x)
+	if x.Path != path {
+		x.Filed = time.Time{} // this file came from elsewhere
+	}
+	x.State, x.Path, x.Error, x.Offer, x.Next = Here, path, "", nil, time.Time{}
+	x.Want, x.Soon, x.Pick = false, false, ""
+	s.fetched(x)
+}
+
+// spare puts a download aside that turned out not to be needed.
+func (s *Syncer) spare(x *Song) {
+	if x.State != Got || s.Shelf == nil || s.Dry || !s.waiting(x.Path) {
+		return
+	}
+	if err := s.Shelf.SetAside(x.Path); err != nil {
+		s.Say("%s is not needed, but stays in the inbox: %v", x.Path, err)
+	}
+}
+
+// lookAgain is for a fresh download. Only the upload itself says for sure what
+// an entry of a YouTube playlist is called, so the names were not compared
+// before. asked means a person wants the song even if it was thrown out.
+func (s *Syncer) lookAgain(x *Song, asked bool) {
+	want := x.names()
+	if x.Link == "" || want == nil {
+		return
+	}
+	if path, ok := s.Library.Find(*want); ok {
+		s.here(x, path)
+		return
+	}
+	twin := s.twin(x.ID, want)
+	switch {
+	case twin != nil && twin.State == Here:
+		s.here(x, twin.Path)
+	case asked:
+	case twin != nil && twin.State == Got:
+		s.spare(x)
+		x.Path = twin.Path
+	case twin != nil || s.removed("", want):
+		s.spare(x)
+		x.State, x.Path = Gone, ""
+	}
+}
+
+// file moves a download to its place in the library. What cannot be filed now
+// stays in the inbox until the next run.
+func (s *Syncer) file(x *Song) {
+	if s.Shelf == nil || s.Dry {
+		return
+	}
+	path, err := s.Shelf.Put(x.Path, x.Track, s.Library)
+	if err != nil {
+		x.Error = err.Error()
+		s.Say("%s stays in the inbox: %v", x.Path, err)
+		return
+	}
+	x.State, x.Path, x.Error, x.Filed = Here, path, "", s.Now()
+	s.fetched(x)
+	s.Say("filed %s", path)
+}
+
+func (s *Syncer) waiting(path string) bool {
+	_, err := os.Stat(filepath.Join(s.Inbox, path))
+	return err == nil
+}

@@ -16,7 +16,6 @@ import (
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/shelf"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
@@ -66,6 +65,7 @@ type List struct {
 type State struct {
 	Lists   []*List         `json:"lists"`
 	Fetched map[string]bool `json:"fetched"`
+	Marked  bool            `json:"marked,omitempty"` // the playlist files have their mark, see Write
 }
 
 func Load(path string) (*State, error) {
@@ -111,6 +111,11 @@ type Syncer struct {
 	Hold    error                   // when set, nothing is downloaded, for this reason
 	Between func(doing string) bool // called before each step; true ends the run early
 	Shelf   *shelf.Shelf            // files downloads in the library; without it they stay in the inbox
+	// TakeOver lets Write replace playlist files another program made, if they
+	// are named like a list here.
+	TakeOver bool
+
+	past past
 }
 
 // Counts sums up a run.
@@ -130,13 +135,26 @@ var ErrStopped = errors.New("the run was ended early")
 
 func (s *Syncer) between(doing string) bool { return s.Between != nil && s.Between(doing) }
 
-// Albums and songs hardly ever change, so they are read again only this often.
-const settled = 30 * 24 * time.Hour
+// rests says how long a list of this kind is not read again. Albums and songs
+// hardly ever change. An artist does, but reading all their songs takes a good
+// part of what Spotify allows in a day.
+func rests(kind string) time.Duration {
+	switch kind {
+	case "", "playlist":
+		return 0
+	case "artist":
+		return 7 * 24 * time.Hour
+	}
+	return 30 * 24 * time.Hour
+}
 
 // Run reads every source, finds what is already in the library and downloads
 // the rest.
 func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 	var c Counts
+	if !s.Dry && s.Inbox != "" {
+		fetch.Clean(s.Inbox)
+	}
 	refused := errors.Is(s.Hold, upload.ErrRefused)
 	for _, src := range sources {
 		if ctx.Err() != nil {
@@ -146,7 +164,10 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 		if s.between("read " + l.name()) {
 			return c, ErrStopped
 		}
-		if l.Kind != "" && l.Kind != "playlist" && s.Now().Sub(l.Read) < settled ||
+		if l.Off { // dropped a moment ago
+			continue
+		}
+		if s.Now().Sub(l.Read) < rests(l.Kind) ||
 			l.Error == "" && !l.Read.IsZero() && s.Now().Sub(l.Read) < s.Fresh {
 			continue
 		}
@@ -166,6 +187,9 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 		}
 		title, kind, songs, err := s.Remote.Read(ctx, src.Link)
 		if err != nil {
+			if ctx.Err() != nil { // stopped from outside, which is not the link's fault
+				return c, ctx.Err()
+			}
 			l.Error = err.Error()
 			c.Unread++
 			refused = refused || errors.Is(err, upload.ErrRefused)
@@ -227,7 +251,8 @@ func (l *List) merge(songs []upload.Track) {
 		x := old[t.ID]
 		if x == nil {
 			x = &Song{Track: t}
-		} else if x.State != Here && x.State != Got && !x.Named {
+		} else if x.State != Here && x.State != Got && !x.Named && !(x.State == Gone && x.Sure) {
+			// The names of a song that was fetched once are kept, see past.
 			x.Track = t
 		}
 		x.Left = false
@@ -243,10 +268,24 @@ func (l *List) merge(songs []upload.Track) {
 }
 
 func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts) error {
+	s.recall()
 	done := map[string]*Song{} // the same song on two playlists is one song
 	bad, tries := 0, 0
 	stop := s.Hold // set once nothing more is to be downloaded; the rest is still looked up
-	for _, x := range s.songs(sources) {
+	// due brings a song up to date and says whether to download it now.
+	due := func(x *Song) bool {
+		s.look(x)
+		if x.State == Got { // left over from a run that could not file it
+			s.file(x)
+		}
+		return (!x.Left || x.asked()) && (x.State == "" || (x.State == Failed || x.State == NoMatch) && !s.Now().Before(x.Next)) &&
+			stop == nil && !s.Dry && (s.Limit <= 0 || tries < s.Limit)
+	}
+	for _, e := range s.songs(sources) {
+		x := e.Song
+		if e.list.Off {
+			continue
+		}
 		c.Songs++
 		if first := done[x.ID]; first != nil {
 			left := x.Left
@@ -255,31 +294,43 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts) error {
 			c.count(x)
 			continue
 		}
-		s.look(x)
-		if x.State == Got { // left over from a run that could not file it
-			s.file(x)
-		}
+		now := due(x)
 		if x.Left && x.State == "" && !x.asked() { // another playlist may still want it
 			c.count(x)
 			continue
 		}
 		done[x.ID] = x
-		due := (!x.Left || x.asked()) && (x.State == "" || (x.State == Failed || x.State == NoMatch) && !s.Now().Before(x.Next))
-		if !due || stop != nil || s.Dry || s.Limit > 0 && tries >= s.Limit {
+		if !now {
 			c.count(x)
 			continue
 		}
 		if s.between("get " + strings.Join(x.Artists, ", ") + " - " + x.Title) {
 			return ErrStopped
 		}
+		// That can take minutes, and a person may have changed their mind.
+		if e.list.Off {
+			delete(done, x.ID) // another playlist may still want it
+			c.count(x)
+			continue
+		}
+		if !due(x) {
+			c.count(x)
+			continue
+		}
 		tries++
+		before, asked := *x, x.Want || x.Pick != ""
 		err := s.get(ctx, x)
-		if ctx.Err() != nil {
+		if err != nil && ctx.Err() != nil {
+			*x = before // it did not fail, it was stopped
 			return ctx.Err()
 		}
 		if err == nil {
 			s.Say("got %s", x.Path)
-			s.file(x)
+			if s.lookAgain(x, asked); x.State == Got {
+				s.file(x)
+			} else {
+				s.Say("not needed: the library has it or had it before")
+			}
 		}
 		c.count(x)
 		switch {
@@ -294,6 +345,9 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts) error {
 		if saved := s.Save(); saved != nil {
 			return saved
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if errors.Is(err, upload.ErrRefused) {
 			stop = err
 		} else if bad == inARow {
@@ -306,15 +360,21 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts) error {
 // asked says whether a person waits for this song.
 func (x *Song) asked() bool { return x.Want || x.Soon || x.Pick != "" }
 
+type entry struct {
+	*Song
+	list *List
+}
+
 // songs are those of all sources, with what a person asked for first.
-func (s *Syncer) songs(sources []Source) []*Song {
-	var first, rest []*Song
+func (s *Syncer) songs(sources []Source) []entry {
+	var first, rest []entry
 	for _, src := range sources {
-		for _, x := range s.list(src).Songs {
+		l := s.list(src)
+		for _, x := range l.Songs {
 			if x.asked() {
-				first = append(first, x)
+				first = append(first, entry{x, l})
 			} else {
-				rest = append(rest, x)
+				rest = append(rest, entry{x, l})
 			}
 		}
 	}
@@ -338,77 +398,6 @@ func (c *Counts) count(x *Song) {
 	}
 }
 
-// known says whether a video was ever downloaded, by this or by hand.
-func (s *Syncer) known(id string) bool {
-	_, ok := s.Library.Upload(id)
-	return ok || s.State.Fetched[id] || s.removed(id, nil)
-}
-
-func (s *Syncer) removed(id string, want *match.Song) bool {
-	if s.Removed == nil {
-		return false
-	}
-	_, ok := s.Removed.Upload(id)
-	if !ok && want != nil {
-		_, ok = s.Removed.Find(*want)
-	}
-	return ok
-}
-
-// look checks what the library says about a song, without downloading.
-func (s *Syncer) look(x *Song) {
-	if x.State == Here && s.Library.Has(x.Path) {
-		return
-	}
-	var want *match.Song
-	path, ok := s.Library.Upload(x.ID)
-	if x.Link == "" || x.Sure { // a doubtful name could find the wrong song
-		want = &match.Song{Title: x.Title, Artists: x.Artists, Seconds: x.Seconds, ISRC: x.ISRC}
-	}
-	if !ok && want != nil {
-		path, ok = s.Library.Find(*want)
-	}
-	switch {
-	case ok:
-		if x.State == Got && s.Shelf != nil && !s.Dry && s.waiting(x.Path) {
-			if err := s.Shelf.SetAside(x.Path); err != nil {
-				s.Say("%s is not needed, but stays in the inbox: %v", x.Path, err)
-			}
-		}
-		x.State, x.Path, x.Error, x.Offer, x.Next = Here, path, "", nil, time.Time{}
-		x.Want, x.Soon, x.Pick = false, false, ""
-		s.State.Fetched[x.ID] = true
-	case x.State == Got && s.waiting(x.Path):
-	case x.Want || x.Pick != "":
-		if x.State == Gone || x.State == Here {
-			x.State, x.Path = "", ""
-		}
-	case s.State.Fetched[x.ID] || s.removed(x.ID, want):
-		x.State, x.Path = Gone, ""
-	}
-}
-
-// file moves a download to its place in the library. What cannot be filed now
-// stays in the inbox until the next run.
-func (s *Syncer) file(x *Song) {
-	if s.Shelf == nil || s.Dry {
-		return
-	}
-	path, err := s.Shelf.Put(x.Path, x.Track, s.Library)
-	if err != nil {
-		x.Error = err.Error()
-		s.Say("%s stays in the inbox: %v", x.Path, err)
-		return
-	}
-	x.State, x.Path, x.Error, x.Filed = Here, path, "", s.Now()
-	s.Say("filed %s", path)
-}
-
-func (s *Syncer) waiting(path string) bool {
-	_, err := os.Stat(filepath.Join(s.Inbox, path))
-	return err == nil
-}
-
 func (s *Syncer) get(ctx context.Context, x *Song) error {
 	t, r, err := s.Remote.Get(ctx, x)
 	x.Tries++
@@ -419,7 +408,7 @@ func (s *Syncer) get(ctx context.Context, x *Song) error {
 		t.ID = x.ID
 		x.Track, x.State, x.Path, x.Error, x.Offer, x.Next = t, Got, filepath.Base(r.Path), "", nil, time.Time{}
 		x.Want, x.Soon, x.Pick = false, false, ""
-		s.State.Fetched[x.ID] = true
+		s.fetched(x)
 		return nil
 	case errors.Is(err, fetch.ErrNoMatch):
 		// Someone may upload it later.
@@ -439,42 +428,4 @@ func (s *Syncer) get(ctx context.Context, x *Song) error {
 	}
 	x.Error = err.Error()
 	return err
-}
-
-// M3U is the playlist as players read it, with paths relative to its own
-// folder. Songs that are not in the library are left out.
-func (l *List) M3U(lib *library.Library, up string) string {
-	var b strings.Builder
-	b.WriteString("#EXTM3U\n")
-	for _, x := range l.Songs {
-		if x.State == Here && lib.Has(x.Path) {
-			fmt.Fprintf(&b, "#EXTINF:%.0f,%s - %s\n%s\n", x.Seconds, oneLine(strings.Join(x.Artists, ", ")), oneLine(x.Title), up+"/"+x.Path)
-		}
-	}
-	return b.String()
-}
-
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-// Write saves the playlists, one file each. Albums and single songs are none.
-func (s *Syncer) Write(dir, up string) error {
-	taken := map[string]bool{}
-	for _, l := range s.State.Lists {
-		if l.Kind != "playlist" || len(l.Songs) == 0 {
-			continue
-		}
-		name := fetch.FileName(l.name())
-		for i := 2; taken[strings.ToLower(name)]; i++ {
-			name = fetch.FileName(fmt.Sprintf("%s (%d)", l.name(), i))
-		}
-		taken[strings.ToLower(name)] = true
-		path, text := filepath.Join(dir, name+".m3u"), l.M3U(s.Library, up)
-		if old, err := os.ReadFile(path); err == nil && string(old) == text {
-			continue
-		}
-		if err := library.Replace(path, []byte(text)); err != nil {
-			return err
-		}
-	}
-	return nil
 }

@@ -45,6 +45,10 @@ YouTube refuses many VPN addresses, and any address that asks too fast. The sett
 
 `helper serve -h` lists every option, such as `-every`, `-limit`, `-dry`, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp.
 
+- `-take-over`: replace `.m3u` files another program wrote, if they are named like a playlist here. Without it they stay as they are.
+- `-new-library`: start with an empty library. Without it the helper takes an empty library folder for a disk that is not mounted, and stops.
+- `-removed <folder>`: songs in this folder are never fetched again, even after it is emptied or deleted. It may be given several times.
+
 ## Development
 
 `go test ./...` needs nothing else. Written with Claude.

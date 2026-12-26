@@ -153,7 +153,7 @@ func SaveSettings(dir string, s Settings) error {
 	return library.ReplaceMode(path, b, 0o600)
 }
 
-// ReadSettings is for the helper. found is false when no plugin ever saved any.
+// ReadSettings is for the helper. found is false when there are none.
 func ReadSettings(dir string) (s Settings, found bool, err error) {
 	b, err := os.ReadFile(filepath.Join(dir, settingsFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -165,7 +165,8 @@ func ReadSettings(dir string) (s Settings, found bool, err error) {
 	if err != nil {
 		return s, false, errors.New("the settings cannot be read")
 	}
-	s.Limit, s.Pause, s.Hours = max(s.Limit, 0), min(max(s.Pause, 0), 3600), max(s.Hours, 1)
+	// The upper ends keep sums with these far from what a time can hold.
+	s.Limit, s.Pause, s.Hours = min(max(s.Limit, 0), 1_000_000), min(max(s.Pause, 0), 3600), min(max(s.Hours, 1), 365*24)
 	return s, true, nil
 }
 

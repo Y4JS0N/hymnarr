@@ -35,6 +35,7 @@ func TestScore(t *testing.T) {
 		{"words after the title, other artist", s(198, "Claude's Plan", "Jeff Guo"), s(198, "Claude's Plan Unofficial Music Video", "Dave"), false},
 		{"words after the title name a remix", s(198, "Claude's Plan", "Jeff Guo"), s(198, "Claude's Plan Hardstyle Remix", "Jeff Guo"), false},
 		{"isrc wins", Song{Title: "A", ISRC: "USUM71703861"}, Song{Title: "B", ISRC: "usum71703861"}, true},
+		{"one isrc, two songs", Song{Title: "Starships", Artists: []string{"A"}, ISRC: "X", Seconds: 211}, Song{Title: "Starships", Artists: []string{"B"}, ISRC: "X", Seconds: 166}, false},
 	} {
 		got := Score(c.want, c.have)
 		if (got >= Accept) != c.same {

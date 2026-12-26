@@ -78,7 +78,7 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 		if x.State == Here || x.State == Got {
 			return false, errors.New("this song is in the library; remove it there")
 		}
-		s.State.Fetched[x.ID] = true
+		s.fetched(&x)
 		x.State, x.Offer, x.Error, x.Want, x.Pick = Gone, nil, "", false, ""
 	case Bring:
 		if x.State != Gone {
@@ -93,6 +93,9 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 	case Right, Rename:
 		if err := s.name(ctx, &x, a); err != nil {
 			return false, err
+		}
+		if s.State.Fetched[x.ID] {
+			s.fetched(&x) // under its new names
 		}
 	default:
 		return false, fmt.Errorf("nobody knows how to %q", a.Do)

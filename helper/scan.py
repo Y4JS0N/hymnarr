@@ -32,6 +32,13 @@ def values(tags, names):
             yield [v.strip() for v in found if v.strip()]
 
 
+def disk(error):
+    """Whether the disk failed, and not the song. mutagen wraps such errors."""
+    while error and not isinstance(error, OSError):
+        error = error.__cause__ or error.__context__
+    return error is not None
+
+
 def read(line):
     path = json.loads(line)
     out = {"path": path}
@@ -50,6 +57,7 @@ def read(line):
         out["upload"] = next((m[1] for m in ids if m), "")
     except Exception as error:
         out["error"] = str(error) or type(error).__name__
+        out["unread"] = disk(error)
     return json.dumps(out)
 
 

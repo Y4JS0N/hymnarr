@@ -1,0 +1,318 @@
+package playlist
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/shelf"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+)
+
+// surely names every upload "One" by Band once it is downloaded.
+type surely struct{ *site }
+
+func (s surely) Get(ctx context.Context, x *Song) (upload.Track, fetch.Report, error) {
+	t, r, err := s.site.Get(ctx, x)
+	t.Title, t.Artists, t.Sure = "One", []string{"Band"}, true
+	return t, r, err
+}
+
+func doubtful(id, title string) upload.Track {
+	t := song(id, title)
+	t.Link, t.Sure = "https://www.youtube.com/watch?v="+id, false
+	return t
+}
+
+// put makes real files in a new library with a shelf.
+func (l *lab) put(t *testing.T, files ...library.File) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, f := range files {
+		at := filepath.Join(root, f.Path)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, nil, 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Library = library.New(files)
+	l.Shelf = &shelf.Shelf{Root: root, Inbox: l.Inbox}
+	return root
+}
+
+func there(path ...string) bool {
+	_, err := os.Stat(filepath.Join(path...))
+	return err == nil
+}
+
+func TestUploadsAreComparedAgainOnceTheirNamesAreSure(t *testing.T) {
+	start := func() (*lab, string) {
+		l := newLab(t, doubtful("aaaaaaaaaaa", "Band One official"))
+		l.Remote = surely{l.site}
+		return l, l.put(t, file("Band/Album/01 Other.flac", "Other"))
+	}
+	l, _ := start()
+	root := l.put(t, file("Band/Album/01 One.flac", "One"))
+	if asked, c := l.run(t, nil); asked != "aaaaaaaaaaa" || c.Here != 1 || l.first().Path != "Band/Album/01 One.flac" {
+		t.Fatalf("asked %q, %+v, %+v", asked, c, l.first())
+	}
+	if there(root, "Band/Singles") || !there(l.Inbox, shelf.Aside, "Band One official.opus") {
+		t.Error("the spare download was not put aside")
+	}
+	if asked, _ := l.run(t, nil); asked != "" {
+		t.Errorf("asked again for %q", asked)
+	}
+
+	l, root = start()
+	l.Removed = library.New([]library.File{file("trash/One.mp3", "One")})
+	if _, c := l.run(t, nil); c.Gone != 1 || there(root, "Band/Singles") {
+		t.Errorf("a song that was thrown out is back: %+v", c)
+	}
+	l.do(t, Ask{Do: Bring, Song: "aaaaaaaaaaa"}, true)
+	if _, c := l.run(t, nil); c.Here != 1 || !there(root, "Band/Singles/One.opus") {
+		t.Errorf("a person asked for it: %+v", c)
+	}
+
+	// Two uploads of one song, both new.
+	l, root = start()
+	l.site.songs = append(l.site.songs, doubtful("bbbbbbbbbbb", "One (HQ) Band"))
+	if _, c := l.run(t, nil); c.Here != 2 || there(root, "Band/Singles/One (2).opus") {
+		t.Errorf("%+v", c)
+	}
+}
+
+func TestNotesDuringARunCount(t *testing.T) {
+	const link = "https://open.spotify.com/playlist/0123456789abcdefABCDEF"
+	const other = "https://open.spotify.com/playlist/ABCDEF0123456789abcdef"
+	during := func(l *lab, a Ask) {
+		l.Between = func(doing string) bool {
+			if doing == "get Band - One" {
+				l.Between = nil
+				l.do(t, a, false)
+			}
+			return false
+		}
+	}
+	l := newLab(t, song("a", "One"), song("b", "Two"))
+	during(l, Ask{Do: Skip, Song: "a"})
+	if asked, c := l.run(t, nil); asked != "b" || c.Gone != 1 {
+		t.Errorf("after skip: asked %q, %+v", asked, c)
+	}
+	l = newLab(t, song("a", "One"), song("b", "Two"))
+	during(l, Ask{Do: Drop, Link: link})
+	if _, err := l.Run(context.Background(), []Source{{Link: link}}); err != nil || len(l.site.asked) != 0 {
+		t.Errorf("after drop: asked %q, %v", l.site.asked, err)
+	}
+	// What another list wants as well is still fetched, and once.
+	l = newLab(t, song("a", "One"), song("b", "Two"))
+	during(l, Ask{Do: Drop, Link: link})
+	if _, err := l.Run(context.Background(), []Source{{Link: link}, {Link: other}}); err != nil || strings.Join(l.site.asked, " ") != "a b" {
+		t.Errorf("with another list: asked %q, %v", l.site.asked, err)
+	}
+	// A new name can turn out to be a song of the library.
+	l = newLab(t, song("a", "One"))
+	l.Library = library.New([]library.File{file("x.mp3", "Uno")})
+	during(l, Ask{Do: Rename, Song: "a", Title: "Uno", Artists: []string{"Band"}})
+	if asked, c := l.run(t, nil); asked != "" || c.Here != 1 {
+		t.Errorf("after rename: asked %q, %+v", asked, c)
+	}
+}
+
+func TestOneRecordingWithTwoIds(t *testing.T) {
+	single, album := song("a", "One"), song("b", "Uno")
+	single.ISRC, album.ISRC = "AAA", "AAA"
+	album.Seconds = 205
+
+	// Deleted under one id, it does not come back under another. The state is
+	// one of an older version: ids alone, and the songs on the lists.
+	dir := t.TempDir()
+	old := `{"lists":[{"name":"","link":"https://example.com/list","title":"My List","kind":"playlist","songs":[
+		{"id":"a","title":"One","artists":["Band"],"seconds":200,"isrc":"AAA","sure":true,"state":"gone"}]}],"fetched":{"a":true,"unlisted":true}}`
+	if err := os.WriteFile(filepath.Join(dir, "sync.json"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l := newLab(t, single, album, song("c", "Two"), song("unlisted", "Three"))
+	st, err := Load(filepath.Join(dir, "sync.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.State = st
+	if asked, c := l.run(t, nil); asked != "c" || c.Gone != 3 {
+		t.Fatalf("asked %q, %+v", asked, c)
+	}
+	l.do(t, Ask{Do: Bring, Song: "b"}, true)
+	if asked, _ := l.run(t, nil); asked != "b" {
+		t.Errorf("a person asked for it, but it asked for %q", asked)
+	}
+
+	// A code that a label gave to two songs says nothing.
+	wrong := song("wrong", "Another")
+	wrong.ISRC, wrong.Seconds = "AAA", 260
+	l.site.songs = append(l.site.songs, wrong)
+	if asked, _ := l.run(t, nil); asked != "wrong" {
+		t.Errorf("another song with the same code: asked %q", asked)
+	}
+
+	// Both new: one download is for both, before and after it is filed.
+	l = newLab(t, single, album)
+	if asked, c := l.run(t, nil); asked != "a" || c.Got != 2 {
+		t.Fatalf("asked %q, %+v", asked, c)
+	}
+	root := l.put(t, file("Band/Album/01 Other.flac", "Other"))
+	if asked, c := l.run(t, nil); asked != "" || c.Here != 2 || !there(root, "Band/Singles/One.opus") {
+		t.Errorf("asked %q, %+v", asked, c)
+	}
+	// Skipped by a person, the other id is skipped too.
+	l = newLab(t, single, album)
+	l.Dry = true
+	l.run(t, nil)
+	l.Dry = false
+	l.do(t, Ask{Do: Skip, Song: "a"}, false)
+	if asked, _ := l.run(t, nil); asked != "" {
+		t.Errorf("asked %q", asked)
+	}
+}
+
+func TestSureNamesOfARemovedUploadAreKept(t *testing.T) {
+	l := newLab(t, doubtful("aaaaaaaaaaa", "Band One official"))
+	l.Remote = surely{l.site}
+	l.run(t, nil)
+	if err := os.Remove(filepath.Join(l.Inbox, "Band One official.opus")); err != nil {
+		t.Fatal(err)
+	}
+	l.run(t, nil)
+	l.site.songs = append(l.site.songs, song("spotify", "One"))
+	for range 2 {
+		if asked, c := l.run(t, nil); asked != "" || c.Gone != 2 {
+			t.Fatalf("asked %q, %+v", asked, c)
+		}
+	}
+}
+
+func TestStoppingIsNoFailure(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.site.fail["a"] = fetch.ErrNoMatch
+	l.run(t, nil)
+	l.do(t, Ask{Do: Pick, Song: "a"}, true)
+	want := *l.first()
+	l.site.fail["a"] = errors.New("yt-dlp: signal: killed")
+	ctx, cancel := context.WithCancel(context.Background())
+	l.Between = func(doing string) bool {
+		if strings.HasPrefix(doing, "get ") {
+			cancel()
+		}
+		return false
+	}
+	_, err := l.Run(ctx, []Source{{Link: "https://example.com/list"}})
+	if x := l.first(); !errors.Is(err, context.Canceled) || x.State != "" || x.Tries != want.Tries || !x.Next.IsZero() || !x.Soon || x.Pick != want.Pick || x.Error != "" {
+		t.Errorf("%v, %+v", err, x)
+	}
+}
+
+func TestRenameLeavesOtherFilesAlone(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.put(t, file("Band/Album/01 Other.flac", "Other"))
+	l.run(t, nil)
+	if l.first().Filed.IsZero() {
+		t.Fatal("not filed")
+	}
+	// Ours is deleted and Lidarr brings its own.
+	root := l.put(t, file("Band/Album/02 One.flac", "One"))
+	l.run(t, nil)
+	if x := l.first(); x.Path != "Band/Album/02 One.flac" || !x.Filed.IsZero() {
+		t.Fatalf("%+v", x)
+	}
+	l.refuse(t, Ask{Do: Rename, Song: "a", Title: "Uno", Artists: []string{"Band"}})
+	if !there(root, "Band/Album/02 One.flac") {
+		t.Error("a file from elsewhere was moved")
+	}
+}
+
+// artist is a link to an artist.
+type artist struct{ *site }
+
+func (a artist) Read(ctx context.Context, link string) (string, string, []upload.Track, error) {
+	_, _, songs, err := a.site.Read(ctx, link)
+	return "Band", "artist", songs, err
+}
+
+func TestArtistsAreReadOnceAWeek(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.Library = library.New([]library.File{file("1", "One")})
+	l.Remote = artist{l.site}
+	for range 15 {
+		l.run(t, nil)
+		l.now = l.now.Add(24 * time.Hour)
+	}
+	if l.site.reads != 3 {
+		t.Errorf("read %d times in two weeks", l.site.reads)
+	}
+	dir := t.TempDir()
+	if err := l.Write(dir, ".."); err != nil || there(dir, "Band.m3u") {
+		t.Errorf("an artist is no playlist: %v", err)
+	}
+}
+
+func TestWriteReplacesOnlyItsOwnFiles(t *testing.T) {
+	l := newLab(t, song("a", "One"), song("b", "Two"))
+	l.Library = library.New([]library.File{file("1", "One")})
+	l.run(t, nil)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "My List.m3u")
+	ours := header + mark + "#EXTINF:200,Band - One\n../1\n"
+	write := func(before, want string) {
+		t.Helper()
+		if before != "" {
+			if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := l.Write(dir, ".."); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(path); string(b) != want {
+			t.Errorf("before\n%s\nnow\n%s", before, b)
+		}
+	}
+	l.Dry = true
+	write("", "")
+	l.Dry = false
+	for _, foreign := range []string{"hand made\n", header + "../1\n", header, header + "#EXTINF:200,Band - Six\n../6\n",
+		header + "#EXTINF:200,Band - One\n/elsewhere/1\n"} {
+		l.State.Marked = false
+		write(foreign, foreign)
+	}
+	// Files of the version before this one have no mark yet.
+	old := header + "#EXTINF:200,Band - Two\n../old/2\n#EXTINF:200,Band - One\n../1\n"
+	l.State.Marked = false
+	write(old, ours)
+	write(header+mark, ours)
+	write(old, old) // a person took the mark out
+	// The file of the pipeline this one replaces, on request.
+	l.TakeOver = true
+	write(header+"../1\n", ours)
+}
+
+func TestLongTitles(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.Library = library.New([]library.File{file("1", "One")})
+	l.run(t, nil)
+	songs, long := l.State.Lists[0].Songs, strings.Repeat("夏", 70)
+	l.State.Lists = nil
+	for range 3 {
+		l.State.Lists = append(l.State.Lists, &List{Title: long, Kind: "playlist", Songs: songs})
+	}
+	dir := t.TempDir()
+	if err := l.Write(dir, ".."); err != nil {
+		t.Fatal(err)
+	}
+	found, _ := filepath.Glob(filepath.Join(dir, "*.m3u"))
+	if len(found) != 3 {
+		t.Errorf("%q", found)
+	}
+}

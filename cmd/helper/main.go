@@ -39,7 +39,8 @@ func command(ctx context.Context, args []string) error {
 	}
 	switch {
 	case len(args) == 2 && args[0] == "read":
-		l, err := upload.Read(ctx, args[1], known)
+		g, sp := tools()
+		l, err := (&remote{get: g, spotify: sp, known: known}).list(ctx, args[1])
 		if err != nil {
 			return err
 		}

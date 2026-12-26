@@ -87,3 +87,50 @@ func TestPutWithoutTheDisk(t *testing.T) {
 		t.Error("something was written to the empty folder")
 	}
 }
+
+func TestMove(t *testing.T) {
+	one := func(artists ...string) upload.Track {
+		return upload.Track{Track: spotify.Track{Title: "One", Artists: artists}}
+	}
+	for _, c := range []struct {
+		name  string
+		at    string
+		other string // another song in the library
+		to    upload.Track
+		want  string
+	}{
+		{"only a guest", "Band/Singles/One.opus", "", one("Band", "Guest"), "Band/Singles/One.opus"},
+		{"only a guest, and a number", "Band/Singles/One (2).opus", "Band/Singles/One.opus", one("Band", "Guest"), "Band/Singles/One (2).opus"},
+		{"the number is no longer needed", "Band/Singles/One (2).opus", "", one("Band"), "Band/Singles/One.opus"},
+		{"the place of another song", "Uploader/Singles/One.opus", "Band/Singles/One.opus", one("Band"), "Band/Singles/One (2).opus"},
+		{"another case", "Band/Singles/one.opus", "", one("Band"), "Band/Singles/One.opus"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := &Shelf{Root: t.TempDir(), Inbox: t.TempDir()}
+			files := []library.File{{Path: c.at, Title: "One", Upload: "abc"}}
+			write(t, filepath.Join(s.Root, c.at), "old")
+			if c.other != "" {
+				write(t, filepath.Join(s.Root, c.other), "other")
+				files = append(files, library.File{Path: c.other})
+			}
+			lib := library.New(files)
+			if _, err := s.Move(c.at, c.to, lib, func(string) error { return errors.New("no") }); err == nil {
+				t.Fatal("a failed rename went on")
+			}
+			got, err := s.Move(c.at, c.to, lib, func(file string) error { return os.WriteFile(file, []byte("new"), 0o644) })
+			if err != nil || got != c.want {
+				t.Fatalf("got %q, %v, want %q", got, err, c.want)
+			}
+			if b, _ := os.ReadFile(filepath.Join(s.Root, got)); string(b) != "new" {
+				t.Errorf("the song holds %q", b)
+			}
+			if b, _ := os.ReadFile(filepath.Join(s.Root, c.other)); c.other != "" && string(b) != "other" {
+				t.Errorf("the other song now holds %q", b)
+			}
+			on, _ := filepath.Glob(filepath.Join(s.Root, "*", "*", "*"))
+			if len(on) != len(files) || len(lib.Present()) != len(files) || !lib.Has(got) {
+				t.Errorf("on disk %v, known %v", on, lib.Present())
+			}
+		})
+	}
+}

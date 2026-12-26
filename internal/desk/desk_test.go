@@ -92,6 +92,10 @@ func TestSettings(t *testing.T) {
 	if !found || err != nil || s != (Settings{Proxy: "http://p:1", Pause: 3600, Hours: 1}) {
 		t.Errorf("%+v %v %v", s, found, err)
 	}
+	_ = SaveSettings(dir, Settings{Limit: 1 << 60, Hours: 9999999})
+	if s, _, err := ReadSettings(dir); err != nil || s != (Settings{Limit: 1_000_000, Hours: 8760}) {
+		t.Errorf("far too much: %+v %v", s, err)
+	}
 	path := filepath.Join(dir, settingsFile)
 	if i, err := os.Stat(path); err != nil || i.Mode().Perm() != 0o600 {
 		t.Error("others can read the password")

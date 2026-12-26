@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/genre"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
@@ -156,41 +157,166 @@ var sound = []string{".opus", ".ogg", ".mp3", ".m4a", ".flac", ".aac", ".wma", "
 // Going on would download all of them again.
 var ErrShrunk = errors.New("most of the library is missing, so its disk is probably not there")
 
-// Scan reads the library folder. memory is the file that keeps what was read
-// before; reader is the path of scan.py.
-func Scan(ctx context.Context, root, memory, reader string) (*Library, error) {
-	var before []File
-	if b, err := os.ReadFile(memory); err == nil {
-		if err := json.Unmarshal(b, &before); err != nil {
-			return nil, fmt.Errorf("%s is damaged: %w", memory, err)
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+// ErrEmpty is the same on the very first scan, when nothing is known to be missing.
+var ErrEmpty = errors.New("the library holds no songs, so its disk is probably not there; if it really is a new library, start with -new-library")
+
+// ErrUnread means the disk went away while the tags were read. Songs without
+// names would be downloaded again.
+var ErrUnread = errors.New("many songs could not be read, so their disk is probably not there")
+
+// Scanner reads folders of songs.
+type Scanner struct {
+	Reader string                           // the path of scan.py
+	New    bool                             // the library may be empty
+	Say    func(format string, args ...any) // may be nil
+}
+
+func (s Scanner) say(format string, args ...any) {
+	if s.Say != nil {
+		s.Say(format, args...)
+	}
+}
+
+// Library reads the library folder. memory is the file that keeps what was
+// read before.
+func (s Scanner) Library(ctx context.Context, root, memory string) (*Library, error) {
+	before, err := recall(memory)
+	if err != nil {
 		return nil, err
 	}
-	known := map[string]File{}
-	for _, f := range before {
-		known[f.Path] = f
-	}
-	files, err := walk(ctx, root)
+	files, err := s.walk(ctx, root)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read %s: %w", root, err)
 	}
-	var fresh []int
-	for i, f := range files {
-		if k, ok := known[f.Path]; ok && k.Form == form && k.Size == f.Size && k.Changed == f.Changed {
-			files[i] = k
-		} else {
-			fresh = append(fresh, i)
-		}
+	switch {
+	case len(files) == 0 && len(before) == 0 && !s.New:
+		return nil, fmt.Errorf("%s: %w", root, ErrEmpty)
+	case len(files) == 0 && len(before) > 0, len(before) > 20 && len(files) < len(before)/2:
+		return nil, fmt.Errorf("%w: %d songs before, %d now; if that is right, delete %s", ErrShrunk, len(before), len(files), memory)
 	}
-	if len(before) > 20 && len(files) < len(before)/2 {
-		return nil, fmt.Errorf("%w: %d songs before, %d now", ErrShrunk, len(before), len(files))
-	}
-	if err := read(ctx, root, reader, files, fresh); err != nil {
+	if err := s.tags(ctx, root, files, before); err != nil {
 		// What was read counts for the next time; the rest is still without form.
 		return nil, errors.Join(err, Save(memory, files))
 	}
 	return New(files), Save(memory, files)
+}
+
+// Removed reads folders of songs someone threw out. Emptying such a folder is
+// normal, so memory keeps every song that was ever in one.
+func (s Scanner) Removed(ctx context.Context, roots []string, memory string) (*Library, error) {
+	before, err := recall(memory)
+	if err != nil {
+		return nil, err
+	}
+	for i, f := range before {
+		if !filepath.IsAbs(f.Path) { // from when there was only one folder
+			before[i].Path = filepath.Join(roots[0], f.Path)
+		}
+	}
+	var files []File
+	for _, root := range roots {
+		if root == "" {
+			continue // or it would be the folder the helper runs in
+		}
+		if root, err = filepath.Abs(root); err != nil {
+			return nil, err
+		}
+		found, err := s.walk(ctx, root)
+		if errors.Is(err, fs.ErrNotExist) {
+			s.say("there is no folder %s; songs seen in it before stay known", root)
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("cannot read %s: %w", root, err)
+		}
+		for _, f := range found {
+			f.Path = filepath.Join(root, f.Path)
+			files = append(files, f)
+		}
+	}
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	files = slices.CompactFunc(files, func(a, b File) bool { return a.Path == b.Path })
+	err = s.tags(ctx, "", files, before)
+	have := map[string]bool{}
+	for _, f := range files {
+		have[f.names()] = true
+	}
+	for _, f := range before {
+		if n := f.names(); !have[n] && (f.Title != "" || f.Upload != "") {
+			have[n] = true
+			files = append(files, f)
+		}
+	}
+	if err = errors.Join(err, Save(memory, files)); err != nil {
+		return nil, err
+	}
+	return New(files), nil
+}
+
+// names tells songs apart wherever their files are.
+func (f File) names() string {
+	return fmt.Sprintf("%q %q %g %q %q", f.Title, f.Artists, f.Seconds, f.ISRC, f.Upload)
+}
+
+func recall(memory string) (files []File, err error) {
+	b, err := os.ReadFile(memory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &files); err != nil {
+		return nil, fmt.Errorf("%s is damaged: %w", memory, err)
+	}
+	return files, nil
+}
+
+// aFew songs the disk will not give out are the songs' fault, not the disk's.
+const aFew = 5
+
+// tags fills in files, from before where a file is still the same.
+func (s Scanner) tags(ctx context.Context, root string, files, before []File) error {
+	type key struct {
+		path          string
+		size, changed int64
+	}
+	known := map[key]File{}
+	for _, f := range before {
+		if f.Form == form {
+			known[key{f.Path, f.Size, f.Changed}] = f
+		}
+	}
+	var fresh, unmet []int // unmet were never read, the others in fresh failed before
+	for i, f := range files {
+		k, ok := known[key{f.Path, f.Size, f.Changed}]
+		if ok {
+			files[i] = k
+		} else {
+			unmet = append(unmet, i)
+		}
+		if !ok || k.Error != "" {
+			fresh = append(fresh, i)
+		}
+	}
+	unread, err := read(ctx, root, s.Reader, files, fresh)
+	failed, example := 0, ""
+	for _, i := range unmet {
+		if unread[i] {
+			failed++
+			example = files[i].Path + ": " + files[i].Error
+		}
+	}
+	if err == nil && failed > aFew && failed*100 > len(unmet) {
+		err = fmt.Errorf("%w: %d of %d, such as %s", ErrUnread, failed, len(unmet), example)
+	}
+	if err != nil {
+		// Failures count anew next time, or a disk that stays away would pass then.
+		for _, i := range unmet {
+			if f := files[i]; f.Error != "" {
+				files[i] = File{Path: f.Path, Size: f.Size, Changed: f.Changed}
+			}
+		}
+	}
+	return err
 }
 
 // atOnce is how many folders are read at the same time. On a network share
@@ -198,7 +324,7 @@ func Scan(ctx context.Context, root, memory, reader string) (*Library, error) {
 const atOnce = 16
 
 // walk lists the songs below root in the order of their paths.
-func walk(ctx context.Context, root string) ([]File, error) {
+func (s Scanner) walk(ctx context.Context, root string) ([]File, error) {
 	var (
 		files []File
 		first error
@@ -210,10 +336,13 @@ func walk(ctx context.Context, root string) ([]File, error) {
 	visit = func(dir string) {
 		defer all.Done()
 		slots <- struct{}{}
-		found, below, err := list(ctx, root, dir)
+		found, below, odd, err := list(ctx, root, dir)
 		<-slots
 		mu.Lock()
 		defer mu.Unlock()
+		for _, name := range odd {
+			s.say("skipped, as its name is not valid UTF-8: %q", name)
+		}
 		if first == nil {
 			first = err
 		}
@@ -233,39 +362,45 @@ func walk(ctx context.Context, root string) ([]File, error) {
 	return files, first
 }
 
-// list reads one folder; dir is relative to root.
-func list(ctx context.Context, root, dir string) (files []File, below []string, err error) {
+// list reads one folder; dir is relative to root. odd are names JSON cannot
+// hold, so neither scan.py nor the memory could find them again.
+func list(ctx context.Context, root, dir string) (files []File, below, odd []string, err error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
 	if dir != "" && errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil // moved while the library was read
+		return nil, nil, nil, nil // moved while the library was read
 	} else if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, e := range entries {
 		at := path.Join(dir, e.Name())
 		switch {
 		case strings.HasPrefix(e.Name(), "."):
+		case !e.IsDir() && !(e.Type().IsRegular() && slices.Contains(sound, strings.ToLower(path.Ext(at)))):
+		case !utf8.ValidString(e.Name()):
+			odd = append(odd, at)
 		case e.IsDir():
 			below = append(below, at)
-		case e.Type().IsRegular() && slices.Contains(sound, strings.ToLower(path.Ext(at))):
+		default:
 			info, err := e.Info()
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			} else if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			files = append(files, File{Path: at, Size: info.Size(), Changed: info.ModTime().Unix()})
 		}
 	}
-	return files, below, nil
+	return files, below, odd, nil
 }
 
-func read(ctx context.Context, root, reader string, files []File, fresh []int) error {
+// read asks scan.py for the tags of fresh. unread are those the disk did not
+// give out, unlike files that are no proper songs.
+func read(ctx context.Context, root, reader string, files []File, fresh []int) (unread map[int]bool, err error) {
 	if len(fresh) == 0 {
-		return nil
+		return nil, nil
 	}
 	var in strings.Builder
 	at := map[string]int{}
@@ -279,15 +414,19 @@ func read(ctx context.Context, root, reader string, files []File, fresh []int) e
 	cmd.Stdin = strings.NewReader(in.String())
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return err
+		return nil, err
 	}
+	unread = map[int]bool{}
 	lines, count := bufio.NewScanner(out), 0
 	lines.Buffer(nil, 4<<20)
 	for lines.Scan() {
-		var f File
+		var f struct {
+			File
+			Unread bool `json:"unread"`
+		}
 		if json.Unmarshal(lines.Bytes(), &f) != nil {
 			continue
 		}
@@ -297,16 +436,16 @@ func read(ctx context.Context, root, reader string, files []File, fresh []int) e
 		}
 		f.Path, f.Size, f.Changed = files[i].Path, files[i].Size, files[i].Changed
 		f.Form = form
-		files[i] = f
+		files[i], unread[i] = f.File, f.Unread
 		count++
 	}
 	if err := errors.Join(lines.Err(), cmd.Wait()); err != nil {
-		return fmt.Errorf("cannot read the tags: %w", err)
+		return unread, fmt.Errorf("cannot read the tags: %w", err)
 	}
 	if count != len(fresh) {
-		return fmt.Errorf("the tags of %d songs could not be read", len(fresh)-count)
+		return unread, fmt.Errorf("the tags of %d songs could not be read", len(fresh)-count)
 	}
-	return nil
+	return unread, nil
 }
 
 // Save writes v as JSON so that a crash leaves the old file or the new one.
