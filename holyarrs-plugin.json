@@ -1,10 +1,10 @@
 {
   "id": "hymnarr",
   "name": "Hymnarr",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Y4JS0N",
   "description": "Downloads the music from your Spotify and YouTube links and keeps playlists in step.",
-  "long_description": "Paste a link to a playlist, album, artist or song. New songs are found on YouTube, tagged and filed in your music library. Nothing is ever deleted, and songs you removed stay away. The plugin itself calls no website and downloads nothing. A separate helper container, which you start yourself, does that; the two share one folder. The helper calls Spotify (song lists, with your own key), YouTube and YouTube Music (search and audio), SoundCloud and Bandcamp (only for links from there), LRCLIB (lyrics) and Deezer (genres). You can send all of it through a proxy. The helper needs Docker on a 64-bit Intel, AMD or ARM computer.",
+  "long_description": "Paste a link to a playlist, album, artist or song. Hymnarr finds the songs on YouTube, tags them and files them in your music library.\n\nNothing is ever deleted, and songs you removed stay away.\n\nThe plugin itself calls no website and downloads nothing. A separate helper container, which you start yourself, does that. It calls Spotify (song lists, with your own key), YouTube and YouTube Music (search and audio), SoundCloud and Bandcamp (only for links from there), LRCLIB (lyrics) and Deezer (genres). You can send all of it through a proxy.\n\nThe helper needs Docker on a 64-bit Intel, AMD or ARM computer.",
   "how_it_works": [
     "Start the helper container beside HolyArrs, as the README shows.",
     "Choose the folder both share on this plugin's page.",
