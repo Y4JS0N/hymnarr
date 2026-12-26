@@ -167,19 +167,29 @@ function act(word, key, ask, then, quiet = true) {
   return el('button', { type: 'button', className: quiet ? 'quiet' : '', disabled: busy(key), onclick: () => send(ask, then) }, word);
 }
 
+function copy(link, e, said) {
+  // The clipboard is closed to sandboxed pages; copying a selection works.
+  const box = el('textarea', { value: link, className: 'aside' });
+  document.body.append(box);
+  box.select();
+  const ok = document.execCommand('copy');
+  box.remove();
+  if (!e.detail) e.target.focus(); // pressed with a key
+  if (ok) toast(said);
+}
+
 function copyButton(link) {
-  return el('button', {
-    type: 'button', className: 'quiet', onclick: (e) => {
-      // The clipboard is closed to sandboxed pages; copying a selection works.
-      const box = el('textarea', { value: link });
-      document.body.append(box);
-      box.select();
-      const ok = document.execCommand('copy');
-      box.remove();
-      if (!e.detail) e.target.focus(); // pressed with a key
-      if (ok) toast(W.copied);
-    },
-  }, W.copy);
+  return el('button', { type: 'button', className: 'quiet', onclick: (e) => copy(link, e, W.copied) }, W.copy);
+}
+
+// The frame may open no tab, and a plain click would load the site in the frame,
+// where it is blocked. A new tab the person asks the browser for does work.
+function outside(link, text) {
+  return el('a', { href: link, title: W.newTab, onclick: (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    copy(link, e, `${W.copied} ${W.newTab}`);
+  } }, text);
 }
 
 function offerRow(x) {
@@ -189,7 +199,7 @@ function offerRow(x) {
       el('dl', { className: 'pair' },
         el('dt', {}, W.wanted), el('dd', { className: 'name' }, `${name(x)} ${length(x.seconds)}`),
         el('dt', {}, W.found), el('dd', {}, `${name(o)} ${length(o.seconds)}`),
-        el('dt', {}, 'Link'), el('dd', {}, el('a', { href: watch(o.id) }, `youtu.be/${o.id}`)))),
+        el('dt', {}, 'Link'), el('dd', {}, outside(watch(o.id), `youtu.be/${o.id}`)))),
     el('div', { className: 'acts' },
       act(W.use, x.id, { do: 'pick', song: x.id }, {}, false),
       act(W.other, x.id, { do: 'refuse', song: x.id }),
