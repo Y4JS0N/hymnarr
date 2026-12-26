@@ -33,7 +33,7 @@ services:
 
 For Spotify links, make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and pass its id and secret. Other links need no account.
 
-Then build the plugin with `CGO_ENABLED=0 go build -o plugin ./cmd/plugin`, put it with `cmd/plugin/holyarrs-plugin.json` into `<config>/plugins/_dev/music-links/`, turn on developer mode on the Plugins page, install it and choose `/desk` as its folder.
+Then build the plugin with `CGO_ENABLED=0 go build -o plugin .`, put it with `holyarrs-plugin.json` into `<config>/plugins/_dev/music-links/`, turn on developer mode on the Plugins page, install it and choose `/desk` as its folder.
 
 ## Connection and pace
 
@@ -51,4 +51,12 @@ YouTube refuses many VPN addresses, and any address that asks too fast. The sett
 
 ## Development
 
-`go test ./...` needs nothing else. Written with Claude.
+`go test ./...` needs nothing else. The plugin is in the root folder, the helper in `cmd/helper` and `helper`. Written with Claude.
+
+## Websites it uses
+
+The plugin calls none. The helper calls Spotify, YouTube and YouTube Music, LRCLIB for lyrics and Deezer for genres, and SoundCloud or Bandcamp when a link is from there. Covers come from the site the song is from.
+
+## Licence
+
+[AGPL-3.0](LICENSE)
