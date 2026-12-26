@@ -48,6 +48,7 @@ type Library struct {
 	paths    map[string]bool
 	uploads  map[string]int
 	genres   map[string]map[string]int // folded artist, genre, number of songs
+	changes  int
 }
 
 func New(files []File) *Library {
@@ -77,6 +78,7 @@ func (l *Library) index(i int, f File) {
 
 // Remove forgets a song that is no longer on disk.
 func (l *Library) Remove(path string) {
+	l.changes++
 	delete(l.paths, path)
 	for i, f := range l.Files {
 		if f.Path == path {
@@ -90,8 +92,27 @@ func (l *Library) Remove(path string) {
 
 // Add takes in a song that was put on disk after the scan.
 func (l *Library) Add(f File) {
+	l.changes++
 	l.Files = append(l.Files, f)
 	l.index(len(l.Files)-1, f)
+}
+
+// Changes goes up with every song added or removed since the scan.
+func (l *Library) Changes() int { return l.changes }
+
+// Present are the files that are still there. Files itself keeps those that
+// were removed, and a path twice when a song came back to it.
+func (l *Library) Present() []File {
+	var out []File
+	seen := map[string]bool{}
+	for _, f := range slices.Backward(l.Files) {
+		if l.paths[f.Path] && !seen[f.Path] {
+			seen[f.Path] = true
+			out = append(out, f)
+		}
+	}
+	slices.Reverse(out)
+	return out
 }
 
 // Genres are those most songs of the artist carry, the most common first.

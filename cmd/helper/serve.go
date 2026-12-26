@@ -12,8 +12,10 @@ import (
 	"encoding/json"
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/desk"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/twins"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 )
 
@@ -46,6 +48,9 @@ type server struct {
 	start   desk.Settings // from the command line, used until the plugin saves its own
 	now     desk.Settings // in use
 	bad     error         // why the settings cannot be used; nothing goes out until they can
+
+	seen    *library.Library // the library last searched for songs it has twice
+	changes int              // how often it had changed by then
 }
 
 func serve(ctx context.Context, args []string, known upload.Artists) error {
@@ -248,10 +253,21 @@ func (v *server) notes(ctx context.Context) (any bool) {
 	return any
 }
 
+// twins looks for songs that are there twice, but only after a scan or when a
+// song came or went, since the status is written far more often than that.
+func (v *server) twins() {
+	if v.Library == nil || v.Library == v.seen && v.Library.Changes() == v.changes {
+		return
+	}
+	v.seen, v.changes = v.Library, v.Library.Changes()
+	v.status.Repeat(twins.Find(v.Library.Present()))
+}
+
 // publish says how things stand. The version changes only when something else
 // than the time did, so the page need not load the rest.
 func (v *server) publish() {
 	v.status.Describe(v.State)
+	v.twins()
 	v.status.Version, v.status.Alive = "", time.Time{}
 	b, err := json.Marshal(v.status)
 	if err == nil {

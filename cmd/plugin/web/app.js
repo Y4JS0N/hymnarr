@@ -109,6 +109,7 @@ function ago(iso) {
   return relative.format(Math.round(n), unit);
 }
 const length = (s) => s ? `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}` : '';
+const size = (bytes) => bytes ? `${(bytes / 1e6).toLocaleString(LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB` : '';
 const name = (x) => x.title ? [(x.artists || []).join(', '), x.title].filter(Boolean).join(' – ') : x.upload || W.unnamed;
 const watch = (id) => `https://www.youtube.com/watch?v=${id}`;
 
@@ -244,6 +245,14 @@ function listRow(l) {
       : el('button', { type: 'button', className: 'plain', onclick: () => { editing = { song: l.link, kind: 'drop' }; draw(true); } }, W.drop)));
 }
 
+function twinRow(g) {
+  return el('li', {},
+    el('div', { className: 'what' },
+      el('p', { className: 'name' }, name(g)),
+      el('dl', { className: 'pair' }, ...g.files.flatMap((f) => [
+        el('dt', {}, [length(f.seconds), size(f.size)].filter(Boolean).join(' · ')), el('dd', {}, f.path)]))));
+}
+
 function group(title, hint, rows, row) {
   if (!rows.length) return [];
   const most = shown[title] || STEP;
@@ -282,6 +291,12 @@ function views() {
         oninput: (e) => { query = e.target.value; draw(true); } }), ...(all.length ? all : none(W.nothing))];
     } },
     filed: { count: 0, rows: () => filed.length ? group('', '', filed, filedRow) : none(W.noFiled) },
+    twins: { count: status.double || 0, rows: () => {
+      const twins = status.twins; // null until the helper has read the library
+      if (!twins?.length) return none(twins ? W.noTwins : W.twinsLater);
+      const cut = status.double > twins.length ? ` ${W.twinsCut(twins.length, status.double)}` : '';
+      return group('', W.twinsHint + cut, twins, twinRow);
+    } },
   };
 }
 

@@ -50,3 +50,14 @@ func TestScan(t *testing.T) {
 		t.Fatalf("an empty disk: %v", err)
 	}
 }
+
+func TestPresent(t *testing.T) {
+	l := New([]File{{Path: "a"}, {Path: "b"}, {Path: "c"}})
+	l.Remove("a")
+	l.Remove("b")
+	l.Add(File{Path: "b", Title: "again"})
+	got := l.Present()
+	if len(got) != 2 || got[0].Path != "c" || got[1].Title != "again" || l.Changes() != 3 {
+		t.Errorf("%d changes, %+v", l.Changes(), got)
+	}
+}

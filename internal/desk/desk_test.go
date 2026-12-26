@@ -9,6 +9,7 @@ import (
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/twins"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
 )
 
@@ -100,5 +101,15 @@ func TestSettings(t *testing.T) {
 	}
 	if _, _, err := ReadSettings(dir); err == nil {
 		t.Error("damaged settings were taken")
+	}
+}
+
+func TestRepeat(t *testing.T) {
+	var s Status
+	if s.Repeat(nil); s.Twins == nil || s.Double != 0 {
+		t.Error("none found must not look like not searched yet")
+	}
+	if s.Repeat(make([]twins.Group, mostTwins+7)); len(s.Twins) != mostTwins || s.Double != mostTwins+7 {
+		t.Errorf("%d of %d", len(s.Twins), s.Double)
 	}
 }

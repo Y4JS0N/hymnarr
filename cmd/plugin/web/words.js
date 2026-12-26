@@ -3,7 +3,7 @@ const WORDS = {
   en: {
     title: 'Music links', syncNow: 'Sync now', add: 'Add', addLabel: 'Add a link',
     addHint: 'Spotify, YouTube, SoundCloud or Bandcamp. Playlists stay in sync: new songs are added, nothing is ever deleted.',
-    decide: 'To decide', lists: 'Links', missing: 'Missing', filed: 'New in library',
+    decide: 'To decide', lists: 'Links', missing: 'Missing', filed: 'New in library', twins: 'Doubles',
     loading: 'Loading…', noFolder: 'Choose the shared folder for this plugin on the Plugins page.',
     noHelper: 'The helper isn’t running. New songs won’t be downloaded until it is.',
     unreadable: 'The helper’s status can’t be read. Check the permissions of the shared folder.',
@@ -24,7 +24,9 @@ const WORDS = {
     goneHint: 'Downloaded once and deleted since, so they aren’t fetched again.', bring: 'Download again', retry: 'Try again', own: 'Use my own link',
     ownLabel: 'YouTube link for this song', tryAt: (t) => `Tries again ${t}`, asked: 'Up next',
     find: 'Search missing songs', nothing: 'No songs found.', noMissing: 'Every song is in your library.', noFiled: 'Songs show here once they’re downloaded.',
-    more: (n) => `Show ${n} more`, unnamed: 'Unnamed video', kinds: { playlist: 'Playlists', album: 'Albums', track: 'Songs' }, inLibrary: 'In your library', notYet: 'Not in your library yet',
+    twinsHint: 'These songs are in your library more than once, often on a single and an album. This is only a list: nothing is deleted.',
+    twinsCut: (a, b) => `Showing the first ${a} of ${b}.`, noTwins: 'No song is in your library twice.', twinsLater: 'Doubles show here once the library is read.',
+    more: (n) => `Show ${n} more`, unnamed: 'Unnamed video', kinds: { playlist: 'Playlists', album: 'Albums', artist: 'Artists', track: 'Songs' }, inLibrary: 'In your library', notYet: 'Not in your library yet',
     errors: {
       'this link is on the list already': 'This link is already on your list.',
       'this is no link to a song, album or playlist it can read': 'This isn’t a link to a song, album or playlist it can read.',
@@ -38,7 +40,7 @@ const WORDS = {
   de: {
     title: 'Musik-Links', syncNow: 'Jetzt abgleichen', add: 'Hinzufügen', addLabel: 'Link hinzufügen',
     addHint: 'Spotify, YouTube, SoundCloud oder Bandcamp. Playlists bleiben aktuell: Neue Songs kommen dazu, gelöscht wird nie etwas.',
-    decide: 'Zu entscheiden', lists: 'Links', missing: 'Fehlend', filed: 'Neu in der Bibliothek',
+    decide: 'Zu entscheiden', lists: 'Links', missing: 'Fehlend', filed: 'Neu in der Bibliothek', twins: 'Doppelt',
     loading: 'Wird geladen…', noFolder: 'Wähle auf der Seite «Plugins» den gemeinsamen Ordner für diese Erweiterung.',
     noHelper: 'Der Helfer läuft nicht. Bis er läuft, werden keine neuen Songs geladen.',
     unreadable: 'Der Stand des Helfers ist nicht lesbar. Prüfe die Rechte des gemeinsamen Ordners.',
@@ -59,7 +61,9 @@ const WORDS = {
     goneHint: 'Einmal geladen und seither gelöscht. Sie werden nicht nochmals geholt.', bring: 'Wieder laden', retry: 'Nochmals versuchen', own: 'Eigenen Link nehmen',
     ownLabel: 'YouTube-Link für diesen Song', tryAt: (t) => `Nächster Versuch ${t}`, asked: 'Kommt als Nächstes',
     find: 'Fehlende Songs suchen', nothing: 'Keine Songs gefunden.', noMissing: 'Alle Songs sind in deiner Bibliothek.', noFiled: 'Hier erscheinen Songs, sobald sie geladen sind.',
-    more: (n) => `${n} weitere zeigen`, unnamed: 'Video ohne Namen', kinds: { playlist: 'Playlists', album: 'Alben', track: 'Songs' }, inLibrary: 'In deiner Bibliothek', notYet: 'Noch nicht in deiner Bibliothek',
+    twinsHint: 'Diese Songs sind mehrmals in deiner Bibliothek, oft als Single und auf einem Album. Das ist nur eine Liste: Gelöscht wird nichts.',
+    twinsCut: (a, b) => `Du siehst die ersten ${a} von ${b}.`, noTwins: 'Kein Song ist doppelt in deiner Bibliothek.', twinsLater: 'Doppelte Songs erscheinen hier, sobald die Bibliothek gelesen ist.',
+    more: (n) => `${n} weitere zeigen`, unnamed: 'Video ohne Namen', kinds: { playlist: 'Playlists', album: 'Alben', artist: 'Künstler', track: 'Songs' }, inLibrary: 'In deiner Bibliothek', notYet: 'Noch nicht in deiner Bibliothek',
     errors: {
       'this link is on the list already': 'Dieser Link ist schon auf deiner Liste.',
       'this is no link to a song, album or playlist it can read': 'Das ist kein lesbarer Link zu einem Song, Album oder einer Playlist.',

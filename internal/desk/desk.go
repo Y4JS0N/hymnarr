@@ -18,6 +18,7 @@ import (
 
 	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
+	"github.com/Y4JS0N/holyarrs-music-links/internal/twins"
 	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
 )
 
@@ -42,6 +43,8 @@ type Status struct {
 	Songs   []Song            `json:"songs"`
 	Filed   []Song            `json:"filed"`   // the newest in the library
 	Answers map[string]string `json:"answers"` // what became of the last notes, empty for well
+	Twins   []twins.Group     `json:"twins"`   // songs with more than one file; null until the library is read
+	Double  int               `json:"double"`  // how many such songs there are, also those left out of Twins
 }
 
 type List struct {
@@ -74,7 +77,16 @@ type Song struct {
 	List     string          `json:"list,omitempty"`
 }
 
-const newest = 50
+const (
+	newest    = 50
+	mostTwins = 200 // the page loads all of them at once
+)
+
+// Repeat takes in the songs that are in the library more than once.
+func (s *Status) Repeat(found []twins.Group) {
+	s.Double = len(found)
+	s.Twins = append([]twins.Group{}, found[:min(len(found), mostTwins)]...)
+}
 
 // Describe fills in the lists and songs.
 func (s *Status) Describe(st *playlist.State) {
