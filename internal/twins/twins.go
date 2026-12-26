@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/match"
 )
 
 // Group is one song and all its files, named after the first of them.

@@ -1,7 +1,7 @@
 // English and German. A new language is one more block with the same keys.
 const WORDS = {
   en: {
-    title: 'Music links', syncNow: 'Sync now', add: 'Add', addLabel: 'Add a link',
+    title: 'Hymnarr', syncNow: 'Sync now', add: 'Add', addLabel: 'Add a link',
     addHint: 'Spotify, YouTube, SoundCloud or Bandcamp. Playlists stay in sync: new songs are added, nothing is ever deleted.',
     decide: 'To decide', lists: 'Links', missing: 'Missing', filed: 'New in library', twins: 'Doubles',
     loading: 'Loading…', noFolder: 'Choose the shared folder for this plugin on the Plugins page.',
@@ -38,7 +38,7 @@ const WORDS = {
     lost: 'The helper didn’t answer. It may still do this once it runs.',
   },
   de: {
-    title: 'Musik-Links', syncNow: 'Jetzt abgleichen', add: 'Hinzufügen', addLabel: 'Link hinzufügen',
+    title: 'Hymnarr', syncNow: 'Jetzt abgleichen', add: 'Hinzufügen', addLabel: 'Link hinzufügen',
     addHint: 'Spotify, YouTube, SoundCloud oder Bandcamp. Playlists bleiben aktuell: Neue Songs kommen dazu, gelöscht wird nie etwas.',
     decide: 'Zu entscheiden', lists: 'Links', missing: 'Fehlend', filed: 'Neu in der Bibliothek', twins: 'Doppelt',
     loading: 'Wird geladen…', noFolder: 'Wähle auf der Seite «Plugins» den gemeinsamen Ordner für diese Erweiterung.',

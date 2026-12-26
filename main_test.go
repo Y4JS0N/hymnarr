@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/desk"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/desk"
+	"github.com/Y4JS0N/hymnarr/internal/playlist"
 )
 
 func TestFiles(t *testing.T) {

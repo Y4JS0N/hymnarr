@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/shelf"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/fetch"
+	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/shelf"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 // surely names every upload "One" by Band once it is downloaded.

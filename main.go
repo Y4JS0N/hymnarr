@@ -23,8 +23,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/desk"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/desk"
+	"github.com/Y4JS0N/hymnarr/internal/playlist"
 )
 
 //go:embed web
@@ -110,7 +110,7 @@ func sleep(ctx context.Context, d time.Duration) bool {
 // declare tells HolyArrs about the page. Older versions refuse the place in
 // the sidebar, so they are told without it.
 func (p *plugin) declare(ctx context.Context) error {
-	page := map[string]any{"id": "music-links", "title": "Music links", "file": "index.html",
+	page := map[string]any{"id": "hymnarr", "title": "Hymnarr", "file": "index.html",
 		"sidebar": map[string]any{"section": "library"}}
 	status, _, err := p.call(ctx, "PUT", "pages", []any{page})
 	if err == nil && status == http.StatusBadRequest {

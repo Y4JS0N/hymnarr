@@ -12,11 +12,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
+	"github.com/Y4JS0N/hymnarr/internal/fetch"
+	"github.com/Y4JS0N/hymnarr/internal/route"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/ytmusic"
 )
 
 func main() {

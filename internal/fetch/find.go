@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
+	"github.com/Y4JS0N/hymnarr/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/ytmusic"
 )
 
 type Searcher interface {

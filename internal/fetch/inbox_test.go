@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 // workshop puts stand-ins for the programs on the PATH. loads says how often

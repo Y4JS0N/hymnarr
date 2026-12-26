@@ -4,8 +4,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 // Source is a link to keep in step with. Name is empty when the link's own

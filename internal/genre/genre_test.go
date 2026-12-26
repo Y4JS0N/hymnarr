@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
 )
 
 func TestOf(t *testing.T) {

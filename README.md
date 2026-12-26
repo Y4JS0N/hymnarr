@@ -1,4 +1,4 @@
-# Music Links for HolyArrs
+# Hymnarr for HolyArrs
 
 Keeps a music library in step with playlists on Spotify and YouTube. Paste a link in HolyArrs; new songs are found on YouTube, tagged and filed. Work in progress, not published yet.
 
@@ -19,7 +19,7 @@ services:
   holyarrs:
     volumes:
       - ./desk:/desk            # shared folder
-  music-links-helper:
+  hymnarr-helper:
     build: { context: ., dockerfile: helper/Dockerfile }
     user: "1000:1000"           # the same user as HolyArrs
     environment: [SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET]
@@ -33,7 +33,7 @@ services:
 
 For Spotify links, make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and pass its id and secret. Other links need no account.
 
-Then build the plugin with `CGO_ENABLED=0 go build -o plugin .`, put it with `holyarrs-plugin.json` into `<config>/plugins/_dev/music-links/`, turn on developer mode on the Plugins page, install it and choose `/desk` as its folder.
+Then build the plugin with `CGO_ENABLED=0 go build -o plugin .`, put it with `holyarrs-plugin.json` into `<config>/plugins/_dev/hymnarr/`, turn on developer mode on the Plugins page, install it and choose `/desk` as its folder.
 
 ## Connection and pace
 

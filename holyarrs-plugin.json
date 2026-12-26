@@ -1,6 +1,6 @@
 {
-  "id": "music-links",
-  "name": "Music Links",
+  "id": "hymnarr",
+  "name": "Hymnarr",
   "version": "0.1.0",
   "author": "Y4JS0N",
   "description": "Downloads the music from your Spotify and YouTube links and keeps playlists in step.",
@@ -8,14 +8,14 @@
   "how_it_works": [
     "Start the helper container beside HolyArrs, as the README shows.",
     "Choose the folder both share on this plugin's page.",
-    "Open Music links and paste a link."
+    "Open Hymnarr and paste a link."
   ],
   "category": "Downloads",
   "developers": ["Y4JS0N"],
   "licence": "AGPL-3.0",
-  "repo": "https://github.com/Y4JS0N/holyarrs-music-links",
+  "repo": "https://github.com/Y4JS0N/hymnarr",
   "support_email": "y4js0n@proton.me",
-  "support_url": "https://github.com/Y4JS0N/holyarrs-music-links/issues",
+  "support_url": "https://github.com/Y4JS0N/hymnarr/issues",
   "icon_file": "icon.svg",
   "min_app_version": "1.4.0",
   "access": {

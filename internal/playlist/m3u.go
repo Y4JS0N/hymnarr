@@ -9,15 +9,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/fetch"
+	"github.com/Y4JS0N/hymnarr/internal/library"
 )
 
 const header = "#EXTM3U\n"
 
 // mark is a comment that tells our playlists from those of people and other
 // programs, which are never replaced.
-const mark = "# Written by Music Links for HolyArrs, which replaces this file. Delete this line to keep your changes.\n"
+const mark = "# Written by Hymnarr for HolyArrs, which replaces this file. Delete this line to keep your changes.\n"
 
 func (x *Song) line() string {
 	return fmt.Sprintf("#EXTINF:%.0f,%s - %s\n", x.Seconds, oneLine(strings.Join(x.Artists, ", ")), oneLine(x.Title))

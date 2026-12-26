@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/twins"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
+	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/twins"
+	"github.com/Y4JS0N/hymnarr/internal/ytmusic"
 )
 
 // Sync asks for a run now. It is no wish about a song, so package playlist

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/desk"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
+	"github.com/Y4JS0N/hymnarr/internal/desk"
+	"github.com/Y4JS0N/hymnarr/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/route"
 )
 
 func TestSettingsVanish(t *testing.T) {

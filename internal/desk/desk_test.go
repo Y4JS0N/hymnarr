@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/twins"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/twins"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 func TestNotes(t *testing.T) {

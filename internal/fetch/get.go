@@ -18,11 +18,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
+	"github.com/Y4JS0N/hymnarr/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/route"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/ytmusic"
 )
 
 // Getter downloads songs with yt-dlp and ffmpeg, which must be on the PATH.
@@ -310,7 +310,7 @@ func (g *Getter) open(ctx context.Context, address string) (*http.Response, erro
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "holyarrs-music-links (https://github.com/Y4JS0N/holyarrs-music-links)")
+	req.Header.Set("User-Agent", "hymnarr (https://github.com/Y4JS0N/hymnarr)")
 	res, err := g.HTTP.Do(req)
 	if err != nil {
 		return nil, errors.New("not reachable")

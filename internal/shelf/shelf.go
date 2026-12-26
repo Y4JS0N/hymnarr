@@ -15,10 +15,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/fetch"
+	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 // Shelf moves songs from the inbox to the library.

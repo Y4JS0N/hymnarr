@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/match"
 )
 
 // names are what the song may be searched by, or nil: a doubtful name could

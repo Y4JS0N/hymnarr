@@ -20,8 +20,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/genre"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/genre"
+	"github.com/Y4JS0N/hymnarr/internal/match"
 )
 
 // File is one song on disk. Path is relative to the library folder.

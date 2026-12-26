@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/match"
 )
 
 // batch is how many songs are asked for at once.

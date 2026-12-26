@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/route"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
 )
 
 // Track is one upload with the song it seems to be.

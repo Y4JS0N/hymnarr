@@ -13,12 +13,12 @@ import (
 
 	"encoding/json"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/desk"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/playlist"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/route"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/twins"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/desk"
+	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/route"
+	"github.com/Y4JS0N/hymnarr/internal/twins"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 const (

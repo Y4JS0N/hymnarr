@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/match"
 )
 
 // The stand-in for scan.py names each song after its file. It counts what it

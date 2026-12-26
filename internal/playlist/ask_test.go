@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/fetch"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/shelf"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/spotify"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
-	"github.com/Y4JS0N/holyarrs-music-links/internal/ytmusic"
+	"github.com/Y4JS0N/hymnarr/internal/fetch"
+	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/shelf"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/ytmusic"
 )
 
 func (l *lab) do(t *testing.T, a Ask, again bool) {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/library"
 )
 
 func file(path, title string, seconds float64, artists ...string) library.File {

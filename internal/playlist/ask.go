@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Y4JS0N/holyarrs-music-links/internal/upload"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 // Ask is one thing a person wants done. Song is the id of a song.
