@@ -59,6 +59,8 @@ Is your music folder still empty? Then add `-new-library` to the end of `command
 
 **Something wrong?** `docker compose logs hymnarr-helper` says what.
 
+**White page, or "could not load its own files"?** A login page in front of HolyArrs, such as Authelia or Tinyauth, stops the page's files: HolyArrs shows plugin pages in a closed frame, which sends no login cookies. Let the path `/api/v1/plugin-page-files/` through without that login. HolyArrs protects those files with a random address of its own.
+
 ## Connection and pace
 
 The plugin's settings in HolyArrs decide how the helper reaches the internet. It connects **directly** unless you enter a **proxy** (`http://` or `socks5://`), such as the one of a VPN container. With a proxy set, everything the helper does goes through it, and it stops rather than connect without it. The address, with its password, is in `desk/settings.json`, which only the user of HolyArrs and the helper can read; delete that file if you remove Hymnarr. You can also put the whole helper into a VPN container's network with `network_mode: container:<name>` and leave the proxy empty.

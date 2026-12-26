@@ -76,3 +76,5 @@ a { color: var(--ha-accent-text, #b3261e); }
   button { min-height: 44px; }
   .acts button { min-height: 44px; }
 }
+/* Seen only when this file did not load. */
+#blocked { display: none; }
