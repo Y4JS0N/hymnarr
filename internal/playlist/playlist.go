@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,6 +73,7 @@ func Load(path string) (*State, error) {
 	s := &State{Fetched: map[string]bool{}}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
+		s.Marked = true // nothing here was written by a version without marks
 		return s, nil
 	} else if err != nil {
 		return nil, err
@@ -128,6 +130,9 @@ type Counts struct {
 // their turn.
 var ErrBlocked = errors.New("several downloads in a row failed, so the site is probably refusing them")
 
+// ErrUnfiled ends a run whose downloads pile up in the inbox.
+var ErrUnfiled = errors.New("several downloads in a row could not be put in the library; the log of the helper says why")
+
 const inARow = 5
 
 // ErrStopped means Between ended the run.
@@ -179,11 +184,11 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 				}
 				continue
 			}
-			if refused {
-				l.Error = upload.ErrRefused.Error()
-				c.Unread++
-				continue
-			}
+		}
+		if refused && onYouTube(src.Link) {
+			l.Error = upload.ErrRefused.Error()
+			c.Unread++
+			continue
 		}
 		title, kind, songs, err := s.Remote.Read(ctx, src.Link)
 		if err != nil {
@@ -192,7 +197,7 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 			}
 			l.Error = err.Error()
 			c.Unread++
-			refused = refused || errors.Is(err, upload.ErrRefused)
+			refused = refused || errors.Is(err, upload.ErrRefused) && onYouTube(src.Link)
 			s.Say("%s: %v", l.name(), err)
 		} else {
 			l.Error, l.Title, l.Kind, l.Read = "", title, kind, s.Now()
@@ -202,9 +207,15 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 	if err := s.Save(); err != nil {
 		return c, err
 	}
-	err := s.fill(ctx, sources, &c)
+	stop := s.Hold
+	if refused {
+		stop = upload.ErrRefused
+	}
+	err := s.fill(ctx, sources, &c, stop)
 	return c, errors.Join(err, s.Save())
 }
+
+func onYouTube(link string) bool { return strings.HasPrefix(link, "https://www.youtube.com/") }
 
 func (s *Syncer) list(src Source) *List {
 	for _, l := range s.State.Lists {
@@ -267,21 +278,39 @@ func (l *List) merge(songs []upload.Track) {
 	l.Songs = out
 }
 
-func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts) error {
+// fill looks every song up and downloads what is missing. With stop set it only
+// looks up.
+func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop error) error {
 	s.recall()
 	done := map[string]*Song{} // the same song on two playlists is one song
-	bad, tries := 0, 0
-	stop := s.Hold // set once nothing more is to be downloaded; the rest is still looked up
+	bad, unfiled, tries := 0, 0, 0
+	others := errors.Is(stop, upload.ErrRefused) // only YouTube refuses
+	open := func(x *Song) bool {
+		return stop == nil || others && x.Link != "" && !onYouTube(x.Link) && x.Pick == ""
+	}
+	file := func(x *Song) {
+		if s.Shelf == nil || s.Dry || unfiled == inARow {
+			return
+		}
+		if s.file(x); x.State != Got {
+			unfiled = 0
+		} else if unfiled++; unfiled == inARow {
+			stop, others = ErrUnfiled, false
+		}
+	}
 	// due brings a song up to date and says whether to download it now.
 	due := func(x *Song) bool {
 		s.look(x)
 		if x.State == Got { // left over from a run that could not file it
-			s.file(x)
+			file(x)
 		}
 		return (!x.Left || x.asked()) && (x.State == "" || (x.State == Failed || x.State == NoMatch) && !s.Now().Before(x.Next)) &&
-			stop == nil && !s.Dry && (s.Limit <= 0 || tries < s.Limit)
+			open(x) && !s.Dry && (s.Limit <= 0 || tries < s.Limit)
 	}
 	for _, e := range s.songs(sources) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		x := e.Song
 		if e.list.Off {
 			continue
@@ -327,7 +356,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts) error {
 		if err == nil {
 			s.Say("got %s", x.Path)
 			if s.lookAgain(x, asked); x.State == Got {
-				s.file(x)
+				file(x)
 			} else {
 				s.Say("not needed: the library has it or had it before")
 			}
@@ -349,12 +378,27 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts) error {
 			return ctx.Err()
 		}
 		if errors.Is(err, upload.ErrRefused) {
+			others = stop == nil && (x.Link == "" || onYouTube(x.Link) || x.Pick != "")
 			stop = err
 		} else if bad == inARow {
-			stop = ErrBlocked
+			stop, others = ErrBlocked, false
 		}
 	}
 	return stop
+}
+
+// Waits says whether something is to be done that no run has looked at yet: a
+// new link, or a song a person asked for.
+func (st *State) Waits() bool {
+	for _, l := range st.Lists {
+		if l.Off {
+			continue
+		}
+		if l.Read.IsZero() && l.Error == "" || slices.ContainsFunc(l.Songs, func(x *Song) bool { return x.asked() && x.Next.IsZero() }) {
+			return true
+		}
+	}
+	return false
 }
 
 // asked says whether a person waits for this song.

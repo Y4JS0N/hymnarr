@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -54,22 +55,50 @@ func Client(timeout time.Duration) *http.Client {
 		if u := proxy.Load(); u != nil {
 			return u, nil
 		}
-		return http.ProxyFromEnvironment(r)
+		return fromEnv(r)
 	}
 	return &http.Client{Timeout: timeout, Transport: t}
 }
 
-// Env is the environment for yt-dlp. The proxy goes in here and not on the
-// command line, which everyone on the machine can read.
-func Env() []string {
-	env := os.Environ()
+// fromEnv finds the proxy in the environment. Go knows no ALL_PROXY, but yt-dlp
+// does, and both must take the same way.
+func fromEnv(r *http.Request) (*url.URL, error) {
+	u, err := http.ProxyFromEnvironment(r)
+	if u != nil || err != nil {
+		return u, err
+	}
+	for _, name := range []string{"ALL_PROXY", "all_proxy"} {
+		if v := os.Getenv(name); v != "" {
+			return Check(v)
+		}
+	}
+	return nil, nil
+}
+
+var login = regexp.MustCompile(`://[^/\s]*@`)
+
+// Redact takes user names and passwords out of addresses in a message.
+func Redact(s string) string { return login.ReplaceAllString(s, "://…@") }
+
+// Env is the environment for other programs. The proxy goes in here and not on
+// the command line, which everyone on the machine can read. Programs that stay
+// offline get none, and no program gets the Spotify key.
+func Env(online bool) []string {
 	u := proxy.Load()
-	if u == nil {
+	var env []string
+	for _, kv := range os.Environ() {
+		name, value, _ := strings.Cut(kv, "=")
+		name = strings.ToLower(name)
+		switch isProxy := strings.HasSuffix(name, "_proxy"); {
+		case strings.HasPrefix(name, "spotify_"), isProxy && (u != nil || !online):
+			continue
+		case isProxy && strings.HasPrefix(strings.ToLower(value), "socks5://"): // see Check
+			kv = kv[:len(name)+1] + "socks5h://" + value[len("socks5://"):]
+		}
+		env = append(env, kv)
+	}
+	if u == nil || !online {
 		return env
 	}
-	env = slices.DeleteFunc(env, func(kv string) bool {
-		name, _, _ := strings.Cut(strings.ToLower(kv), "=")
-		return strings.HasSuffix(name, "_proxy")
-	})
 	return append(env, "http_proxy="+u.String(), "https_proxy="+u.String(), "all_proxy="+u.String())
 }

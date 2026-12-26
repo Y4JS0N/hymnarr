@@ -39,7 +39,7 @@ func TestThroughTheProxy(t *testing.T) {
 		t.Errorf("the proxy was asked for %q, %v", asked, err)
 	}
 	t.Setenv("HTTPS_PROXY", "http://other:1")
-	if e := Env(); !slices.Contains(e, "https_proxy="+p.URL) || slices.Contains(e, "HTTPS_PROXY=http://other:1") {
+	if e := Env(true); !slices.Contains(e, "https_proxy="+p.URL) || slices.Contains(e, "HTTPS_PROXY=http://other:1") {
 		t.Errorf("yt-dlp gets %v", e)
 	}
 	// A proxy that is down must not lead to a straight connection.
@@ -55,5 +55,27 @@ func TestThroughTheProxy(t *testing.T) {
 	}
 	if _, err := c.Get(site.URL); err != nil || straight != 1 {
 		t.Errorf("straight: %d, %v", straight, err)
+	}
+}
+
+func TestEnvironment(t *testing.T) {
+	defer Use("")
+	t.Setenv("SPOTIFY_CLIENT_SECRET", "hush")
+	t.Setenv("ALL_PROXY", "socks5://vpn:1080")
+	r, _ := http.NewRequest("GET", "http://example.com", nil) // Go looks up HTTPS_PROXY once only
+	if u, err := fromEnv(r); err != nil || u.String() != "socks5h://vpn:1080" {
+		t.Errorf("Go goes through %v, %v", u, err)
+	}
+	if err := Use(""); err != nil {
+		t.Fatal(err)
+	}
+	if env := Env(true); !slices.Contains(env, "ALL_PROXY=socks5h://vpn:1080") || slices.Contains(env, "SPOTIFY_CLIENT_SECRET=hush") {
+		t.Errorf("online programs get %v", env)
+	}
+	if env := Env(false); slices.ContainsFunc(env, func(kv string) bool { return strings.Contains(kv, "1080") }) {
+		t.Errorf("offline programs get %v", env)
+	}
+	if got := Redact("cannot reach socks5h://me:p@ss@vpn:1080 now"); got != "cannot reach socks5h://…@vpn:1080 now" {
+		t.Error(got)
 	}
 }

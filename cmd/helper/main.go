@@ -5,13 +5,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/signal"
-	"strings"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/Y4JS0N/hymnarr/internal/desk"
 	"github.com/Y4JS0N/hymnarr/internal/fetch"
 	"github.com/Y4JS0N/hymnarr/internal/route"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
@@ -30,12 +33,10 @@ func main() {
 
 func command(ctx context.Context, args []string) error {
 	known := upload.NewArtists(nil)
-	if file := os.Getenv("ARTISTS_FILE"); file != "" {
-		b, err := os.ReadFile(file)
-		if err != nil {
+	if len(args) > 0 && (args[0] == "read" || args[0] == "get") {
+		if err := sameWay("/desk", "/state"); err != nil {
 			return err
 		}
-		known = upload.NewArtists(strings.Split(string(b), "\n"))
 	}
 	switch {
 	case len(args) == 2 && args[0] == "read":
@@ -53,6 +54,21 @@ func command(ctx context.Context, args []string) error {
 		return serve(ctx, args[1:], known)
 	}
 	return fmt.Errorf("usage: helper read <link> | helper get <link> <folder> | helper sync -h | helper serve -h")
+}
+
+// sameWay takes the proxy the plugin's settings name, so that a command typed
+// by hand does not go out without it.
+func sameWay(folder, state string) error {
+	s, found, err := desk.ReadSettings(folder)
+	if err != nil {
+		return err
+	}
+	if !found {
+		if _, err := os.Stat(filepath.Join(state, settingsNote)); !errors.Is(err, fs.ErrNotExist) {
+			return errNoSettings
+		}
+	}
+	return route.Use(s.Proxy)
 }
 
 func tools() (*fetch.Getter, *spotify.Client) {

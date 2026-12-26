@@ -1,6 +1,6 @@
 # Hymnarr for HolyArrs
 
-Keeps a music library in step with playlists on Spotify and YouTube. Paste a link in HolyArrs; new songs are found on YouTube, tagged and filed. Work in progress and not published yet, so the image and the Plugins page entry below do not exist for now; see [Development](#development).
+Keeps a music library in step with playlists on Spotify and YouTube. Paste a link in HolyArrs; new songs are found on YouTube, tagged and filed. If the Plugins page of HolyArrs does not list it yet, [Development](#development) says how to install it by hand.
 
 - **Reads** playlists, albums and songs from Spotify, YouTube, SoundCloud and Bandcamp, and all songs of an artist on Spotify.
 - **Only adds.** A song taken off a playlist stays. A song you deleted from the library is not fetched again unless you ask for it.
@@ -12,11 +12,11 @@ Keeps a music library in step with playlists on Spotify and YouTube. Paste a lin
 
 ## Two parts
 
-A HolyArrs plugin may not run other programs, and downloading needs yt-dlp and ffmpeg. So there is a **plugin**, which is the page, and a **helper**, a container that does the work. They talk through one shared folder and open no port.
+A HolyArrs plugin may not bring other programs along, and downloading needs yt-dlp and ffmpeg. So there is a **plugin**, which is the page, and a **helper**, a container that does the work. They talk through one shared folder and open no port.
 
 ## Set up
 
-You need HolyArrs 1.4 or newer in Docker, on a computer with an Intel, AMD or 64-bit ARM processor.
+You need HolyArrs 1.4 or newer in Docker, on a computer with a 64-bit Intel, AMD or ARM processor.
 
 **1. Make the folders** next to your `compose.yml`, as the user HolyArrs runs as (its `PUID`, usually 1000). If Docker or root makes them, the helper cannot write there and stops; `sudo chown -R 1000:1000 hymnarr` puts that right.
 
@@ -61,7 +61,7 @@ Is your music folder still empty? Then add `-new-library` to the end of `command
 
 ## Connection and pace
 
-The plugin's settings in HolyArrs decide how the helper reaches the internet. It connects **directly** unless you enter a **proxy** (`http://` or `socks5://`), such as the one of a VPN container. With a proxy set, everything the helper does goes through it, and it stops rather than connect without it. You can also put the whole helper into a VPN container's network with `network_mode: container:<name>` and leave the proxy empty.
+The plugin's settings in HolyArrs decide how the helper reaches the internet. It connects **directly** unless you enter a **proxy** (`http://` or `socks5://`), such as the one of a VPN container. With a proxy set, everything the helper does goes through it, and it stops rather than connect without it. The address, with its password, is in `desk/settings.json`, which only the user of HolyArrs and the helper can read; delete that file if you remove Hymnarr. You can also put the whole helper into a VPN container's network with `network_mode: container:<name>` and leave the proxy empty.
 
 YouTube refuses many VPN addresses, and any address that asks too fast. The settings for songs per sync, the pause between songs and the time between syncs keep it slow.
 

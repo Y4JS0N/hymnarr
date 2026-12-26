@@ -4,12 +4,13 @@
   "version": "0.1.0",
   "author": "Y4JS0N",
   "description": "Downloads the music from your Spotify and YouTube links and keeps playlists in step.",
-  "long_description": "Paste a link to a playlist, album, artist or song. New songs are found on YouTube, tagged and filed in your music library. Nothing is ever deleted, and songs you removed stay away. The plugin itself calls no website and downloads nothing. A separate helper container, which you start yourself, does that; the two share one folder. The helper calls Spotify (song lists, with your own key), YouTube and YouTube Music (search and audio), SoundCloud and Bandcamp (only for links from there), LRCLIB (lyrics) and Deezer (genres). You can send all of it through a proxy.",
+  "long_description": "Paste a link to a playlist, album, artist or song. New songs are found on YouTube, tagged and filed in your music library. Nothing is ever deleted, and songs you removed stay away. The plugin itself calls no website and downloads nothing. A separate helper container, which you start yourself, does that; the two share one folder. The helper calls Spotify (song lists, with your own key), YouTube and YouTube Music (search and audio), SoundCloud and Bandcamp (only for links from there), LRCLIB (lyrics) and Deezer (genres). You can send all of it through a proxy. The helper needs Docker on a 64-bit Intel, AMD or ARM computer.",
   "how_it_works": [
     "Start the helper container beside HolyArrs, as the README shows.",
     "Choose the folder both share on this plugin's page.",
     "Open Hymnarr and paste a link."
   ],
+  "whats_new": "First release.",
   "category": "Downloads",
   "developers": ["Y4JS0N"],
   "licence": "AGPL-3.0",
@@ -24,7 +25,7 @@
     "actions": ["pages.add"]
   },
   "settings": [
-    { "key": "proxy", "label": "Proxy", "type": "secret", "help": "Empty connects directly. To use one, such as a VPN's: http://host:8888 or socks5://user:password@host:1080" },
+    { "key": "proxy", "label": "Proxy", "type": "secret", "help": "Empty connects directly. Or http://host:8888 or socks5://user:password@host:1080. Kept in the shared folder, in a file only its user can read." },
     { "key": "limit", "label": "Songs per sync", "type": "number", "default": 30, "help": "The most downloads in one sync. 0 means no limit." },
     { "key": "pause", "label": "Pause between songs (seconds)", "type": "number", "default": 20, "help": "A longer pause makes it less likely that YouTube refuses." },
     { "key": "hours", "label": "Sync every (hours)", "type": "number", "default": 24 }

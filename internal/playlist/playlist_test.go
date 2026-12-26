@@ -217,7 +217,7 @@ func TestKnownVideosAndRefusals(t *testing.T) {
 	l.State.Fetched["aaaaaaaaaaa"] = true
 	l.site.down = upload.ErrRefused
 	c, err := l.Run(context.Background(), links)
-	if err != nil || l.site.reads != 1 || c.Gone != 1 || c.Unread != 2 {
+	if !errors.Is(err, upload.ErrRefused) || l.site.reads != 1 || c.Gone != 1 || c.Unread != 2 {
 		t.Fatalf("%v, read %d links: %+v", err, l.site.reads, c)
 	}
 	// A download that is refused ends the run and costs the song nothing.
@@ -240,7 +240,7 @@ func TestSources(t *testing.T) {
 	if len(good) != 1 || good[0].Link != "https://open.spotify.com/artist/abcdefABCDEF0123456789" || len(bad) != 0 {
 		t.Fatalf("%+v %q", good, bad)
 	}
-	if a := Archive("https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B\nyoutube abcdefghijk\n\nrubbish"); len(a) != 2 || !a["abcdefghijk"] {
+	if a := Archive("https://open.spotify.com/track/ABCDEF0123456789abcdef\nyoutube abcdefghijk\n\nrubbish"); len(a) != 2 || !a["abcdefghijk"] {
 		t.Fatalf("%v", a)
 	}
 }
@@ -283,5 +283,54 @@ func TestWriteMakesItsFolder(t *testing.T) {
 	}
 	if err := s.Write(filepath.Join(root, "gone", "_playlists"), ".."); err == nil {
 		t.Error("made a folder on a disk that is not there")
+	}
+}
+
+// Without its disk the folder of the library is still there, but empty.
+func TestWriteStopsWithoutTheDisk(t *testing.T) {
+	root := t.TempDir()
+	lib := library.New([]library.File{{Path: "a/b.opus", Title: "b"}})
+	s := &Syncer{Library: lib, Shelf: &shelf.Shelf{Root: root}, State: &State{Lists: []*List{{Source: Source{Name: "Mix"}, Kind: "playlist", Songs: []*Song{{}}}}}}
+	if err := s.Write(filepath.Join(root, "_playlists"), ".."); !errors.Is(err, shelf.ErrAway) {
+		t.Error(err)
+	}
+	if left, _ := os.ReadDir(root); len(left) != 0 {
+		t.Errorf("wrote %v", left)
+	}
+}
+
+func TestOtherSitesGoOnWhileYouTubeRefuses(t *testing.T) {
+	from := func(id, title, link string) upload.Track {
+		x := song(id, title)
+		x.Link = link
+		return x
+	}
+	l := newLab(t, from("a", "One", "https://www.youtube.com/watch?v=aaaaaaaaaaa"), from("b", "Two", "https://soundcloud.com/x/b"),
+		song("c", "Three"), from("d", "Four", "https://soundcloud.com/x/d"), from("e", "Five", "https://soundcloud.com/x/e"))
+	l.site.fail["a"], l.site.fail["d"] = upload.ErrRefused, upload.ErrRefused
+	// Once another site refuses as well, everything rests.
+	if asked, c := l.run(t, upload.ErrRefused); asked != "a b d" || c.Got != 1 || c.Waiting != 4 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+func TestDownloadsDoNotPileUp(t *testing.T) {
+	l := newLab(t, song("a", "A one"), song("b", "B two"), song("c", "C three"), song("d", "D four"), song("e", "E five"), song("f", "F six"), song("g", "G seven"))
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "Band"), nil, 0o644); err != nil { // in the way of the artist's folder
+		t.Fatal(err)
+	}
+	l.Shelf = &shelf.Shelf{Root: root, Inbox: l.site.inbox}
+	if asked, _ := l.run(t, ErrUnfiled); asked != "a b c d e" {
+		t.Errorf("first asked for %q", asked)
+	}
+	if asked, _ := l.run(t, ErrUnfiled); asked != "" {
+		t.Errorf("then asked for %q", asked)
+	}
+	if err := os.Remove(filepath.Join(root, "Band")); err != nil {
+		t.Fatal(err)
+	}
+	if asked, c := l.run(t, nil); asked != "f g" || c.Here != 7 {
+		t.Errorf("at last asked for %q: %+v", asked, c)
 	}
 }

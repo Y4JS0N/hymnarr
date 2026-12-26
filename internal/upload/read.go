@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os/exec"
 	"regexp"
 	"strings"
 
+	"github.com/Y4JS0N/hymnarr/internal/child"
 	"github.com/Y4JS0N/hymnarr/internal/route"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
 )
@@ -88,7 +88,7 @@ func Reason(stderr string) error {
 		return ErrRefused
 	}
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
-	return errors.New(lines[len(lines)-1])
+	return errors.New(route.Redact(lines[len(lines)-1]))
 }
 
 // Single gives the id of the video a cleaned link names, or "" when it names
@@ -107,13 +107,16 @@ func Read(ctx context.Context, link string, known Artists) (List, error) {
 	if !ok {
 		return List{}, errors.New("not a link to a song, playlist or channel on YouTube, SoundCloud or Bandcamp")
 	}
-	cmd := exec.CommandContext(ctx, "yt-dlp", "--ignore-config", "--no-playlist", "--flat-playlist", "--no-progress",
+	ctx, stop := context.WithTimeout(ctx, child.Online)
+	defer stop()
+	cmd := child.Command(ctx, true, "yt-dlp", "--ignore-config", "--socket-timeout", "30", "--no-playlist", "--flat-playlist", "--no-progress",
 		"--quiet", "--no-warnings", "-J", "--", clean)
-	cmd.Env = route.Env()
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return List{}, errors.New("cannot read the link: the site took too long")
+	} else if err != nil {
 		return List{}, fmt.Errorf("cannot read the link: %w", Reason(stderr.String()))
 	}
 	return parseInfo(out, known)

@@ -39,21 +39,21 @@ func TestName(t *testing.T) {
 
 func TestParse(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://youtu.be/abcdefghijk?si=abc":                                       "https://www.youtube.com/watch?v=abcdefghijk",
-		"https://www.youtube.com/watch?v=abcdefghijk&list=RDabcdefghijk&index=3":    "https://www.youtube.com/watch?v=abcdefghijk",
-		"https://music.youtube.com/watch?v=abcdefghijk":                             "https://www.youtube.com/watch?v=abcdefghijk",
-		"https://youtube.com/shorts/abcdefghijk":                                    "https://www.youtube.com/watch?v=abcdefghijk",
-		"https://youtube.com/playlist?list=PL0123456789abcdefABCDEF&si=x": "https://www.youtube.com/playlist?list=PL0123456789abcdefABCDEF",
-		"https://www.youtube.com/@Gravagerz":                                        "https://www.youtube.com/@Gravagerz/videos",
-		"https://soundcloud.com/some-one/a-song?utm_source=x":                       "https://soundcloud.com/some-one/a-song",
-		"https://someone.bandcamp.com/track/a-song":                                 "https://someone.bandcamp.com/track/a-song",
-		"http://youtu.be/abcdefghijk":                                               "",
-		"https://youtu.be.evil.example/abcdefghijk":                                 "",
-		"https://evilbandcamp.com/track/x":                                          "",
-		"https://user@youtu.be/abcdefghijk":                                         "",
-		"https://youtu.be:8080/abcdefghijk":                                         "",
-		"--exec=id":                                                                 "",
-		"file:///etc/passwd":                                                        "",
+		"https://youtu.be/abcdefghijk?si=abc":                                    "https://www.youtube.com/watch?v=abcdefghijk",
+		"https://www.youtube.com/watch?v=abcdefghijk&list=RDabcdefghijk&index=3": "https://www.youtube.com/watch?v=abcdefghijk",
+		"https://music.youtube.com/watch?v=abcdefghijk":                          "https://www.youtube.com/watch?v=abcdefghijk",
+		"https://youtube.com/shorts/abcdefghijk":                                 "https://www.youtube.com/watch?v=abcdefghijk",
+		"https://youtube.com/playlist?list=PL0123456789abcdefABCDEF&si=x":        "https://www.youtube.com/playlist?list=PL0123456789abcdefABCDEF",
+		"https://www.youtube.com/@some.one":                                      "https://www.youtube.com/@some.one/videos",
+		"https://soundcloud.com/some-one/a-song?utm_source=x":                    "https://soundcloud.com/some-one/a-song",
+		"https://someone.bandcamp.com/track/a-song":                              "https://someone.bandcamp.com/track/a-song",
+		"http://youtu.be/abcdefghijk":                                            "",
+		"https://youtu.be.evil.example/abcdefghijk":                              "",
+		"https://evilbandcamp.com/track/x":                                       "",
+		"https://user@youtu.be/abcdefghijk":                                      "",
+		"https://youtu.be:8080/abcdefghijk":                                      "",
+		"--exec=id":                                                              "",
+		"file:///etc/passwd":                                                     "",
 	} {
 		if got, ok := Parse(in); got != want || ok != (want != "") {
 			t.Errorf("%s: got %q %v", in, got, ok)

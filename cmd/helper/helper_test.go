@@ -31,13 +31,13 @@ func TestSettingsVanish(t *testing.T) {
 	}
 	const proxy = "http://me:secret@proxy.example:1"
 	save(desk.Settings{Proxy: proxy, Hours: 9999999})
-	if v.settings(); v.bad != nil || !strings.Contains(strings.Join(route.Env(), " "), proxy) || v.every != 365*24*time.Hour {
+	if v.settings(); v.bad != nil || !strings.Contains(strings.Join(route.Env(true), " "), proxy) || v.every != 365*24*time.Hour {
 		t.Fatalf("%v, every %v", v.bad, v.every)
 	}
 	if err := os.Remove(filepath.Join(folder, "settings.json")); err != nil {
 		t.Fatal(err)
 	}
-	if changed := v.settings(); !changed || v.bad != errNoSettings || !strings.Contains(strings.Join(route.Env(), " "), proxy) {
+	if changed := v.settings(); !changed || v.bad != errNoSettings || !strings.Contains(strings.Join(route.Env(true), " "), proxy) {
 		t.Fatalf("running: %v", v.bad)
 	}
 	v = start()
@@ -105,5 +105,53 @@ func TestWritable(t *testing.T) {
 	}
 	if err := writable(dir, filepath.Join(dir, "none")); err == nil || !strings.Contains(err.Error(), "none") {
 		t.Errorf("a missing folder gave %v", err)
+	}
+}
+
+func TestAlone(t *testing.T) {
+	dir := t.TempDir()
+	f, err := alone(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alone(dir); err == nil {
+		t.Error("two helpers share a folder")
+	}
+	f.Close()
+	if f, err = alone(dir); err != nil {
+		t.Error(err)
+	}
+	f.Close()
+}
+
+func TestRested(t *testing.T) {
+	defer route.Use("")
+	for _, c := range []struct {
+		what string
+		last string
+		list playlist.List
+		want bool
+	}{
+		{"never ran", "", playlist.List{Read: time.Now()}, false},
+		{"ran a moment ago", `{"last":"` + time.Now().Format(time.RFC3339) + `","next":"2100-01-01T00:00:00Z"}`, playlist.List{Read: time.Now()}, true},
+		{"was due", `{"last":"2020-01-01T00:00:00Z","next":"2020-01-02T00:00:00Z"}`, playlist.List{Read: time.Now()}, false},
+		{"was cut short", `{"last":"2020-01-01T00:00:00Z","next":"0001-01-01T00:00:00Z"}`, playlist.List{Read: time.Now()}, false},
+		{"ran before the clock went back", `{"last":"2090-01-01T00:00:00Z","next":"2100-01-01T00:00:00Z"}`, playlist.List{Read: time.Now()}, false},
+		{"has a new link", `{"last":"` + time.Now().Format(time.RFC3339) + `","next":"2100-01-01T00:00:00Z"}`, playlist.List{}, false},
+	} {
+		state := t.TempDir()
+		v := &server{desk: t.TempDir(), every: time.Hour, options: options{state: state, music: t.TempDir(), fresh: true, dry: true},
+			Syncer: &playlist.Syncer{State: &playlist.State{Lists: []*playlist.List{&c.list}}}, start: desk.Settings{Hours: 24}}
+		if c.last != "" {
+			if err := os.WriteFile(v.lastFile(), []byte(c.last), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := v.rested(context.Background()); got != c.want {
+			t.Errorf("%s: %v", c.what, got)
+		}
+		if c.want && (v.Library == nil || v.status.Running || time.Until(v.status.Next) > 25*time.Hour) {
+			t.Errorf("%s: %+v", c.what, v.status)
+		}
 	}
 }

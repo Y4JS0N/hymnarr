@@ -11,6 +11,7 @@ import (
 
 	"github.com/Y4JS0N/hymnarr/internal/fetch"
 	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/shelf"
 )
 
 const header = "#EXTM3U\n"
@@ -29,7 +30,7 @@ func (l *List) M3U(lib *library.Library, up string) string {
 	var b strings.Builder
 	b.WriteString(header + mark)
 	for _, x := range l.Songs {
-		if x.State == Here && lib.Has(x.Path) {
+		if x.State == Here && lib.Has(x.Path) && !strings.ContainsAny(x.Path, "\r\n") {
 			b.WriteString(x.line() + up + "/" + x.Path + "\n")
 		}
 	}
@@ -73,6 +74,9 @@ func (s *Syncer) Write(dir, up string) error {
 	if s.Dry {
 		return nil
 	}
+	if s.Shelf != nil && !s.Shelf.There(s.Library) {
+		return shelf.ErrAway
+	}
 	taken := map[string]bool{}
 	for _, l := range s.State.Lists {
 		if l.Kind != "playlist" || len(l.Songs) == 0 {
@@ -85,6 +89,9 @@ func (s *Syncer) Write(dir, up string) error {
 			name = fetch.FileName(cut(l.name(), 180-len(number)) + number)
 		}
 		taken[strings.ToLower(name)] = true
+		if l.Off { // its file stays, and so does the name
+			continue
+		}
 		path, text := filepath.Join(dir, name+".m3u"), l.M3U(s.Library, up)
 		old, err := os.ReadFile(path)
 		switch {

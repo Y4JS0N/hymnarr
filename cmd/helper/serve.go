@@ -87,12 +87,66 @@ func serve(ctx context.Context, args []string, known upload.Artists) error {
 	v.Between = func(doing string) bool { return v.between(ctx, doing) }
 	v.status.Spotify = os.Getenv("SPOTIFY_CLIENT_ID") != ""
 	v.status.Answers = map[string]string{}
+	if v.rested(ctx) {
+		v.wait(ctx)
+	}
 	for ctx.Err() == nil {
 		v.run(ctx)
 		v.wait(ctx)
 	}
-	v.status.Running, v.status.Alive = false, time.Time{} // so the page says so at once
+	// So the page says so at once. The version is one no running helper has.
+	v.status.Running, v.status.Doing, v.status.Alive, v.status.Version = false, "", time.Time{}, "1"
 	return desk.Publish(v.desk, &v.status)
+}
+
+// last is what a new start needs to know of the run before it.
+type last struct {
+	Last    time.Time       `json:"last"`
+	Next    time.Time       `json:"next"`
+	Refused time.Time       `json:"refused,omitzero"`
+	Error   string          `json:"error,omitempty"`
+	Counts  playlist.Counts `json:"counts"`
+}
+
+func (v *server) lastFile() string { return filepath.Join(v.state, "last-run.json") }
+
+// note remembers the run for the next start. A zero next means that start
+// should run at once.
+func (v *server) note(next time.Time) {
+	l := last{v.status.Last, next, v.refused, v.status.Error, v.status.Counts}
+	if err := library.Save(v.lastFile(), l); err != nil {
+		say("cannot remember this run: %v", err)
+	}
+}
+
+// rested says whether the run before this start still holds good, so that
+// starting the helper often does not ask the sites more often. It then reads
+// only the library, which answers to the page need.
+func (v *server) rested(ctx context.Context) bool {
+	var l last
+	b, err := os.ReadFile(v.lastFile())
+	if now := time.Now(); err != nil || json.Unmarshal(b, &l) != nil || l.Last.After(now) || l.Refused.After(now) {
+		return false
+	}
+	v.refused = l.Refused
+	v.settings()
+	if most := l.Last.Add(v.every); l.Next.After(most) { // the owner wants it more often now
+		l.Next = most
+	}
+	if v.bad != nil || !time.Now().Before(l.Next) || v.State.Waits() {
+		return false
+	}
+	v.status.Last, v.status.Next, v.status.Counts, v.status.Refused = l.Last, l.Next, l.Counts, !l.Refused.IsZero()
+	v.status.Error = l.Error
+	v.status.Running, v.status.Doing = true, "scan"
+	v.publish()
+	if err := v.scan(ctx, v.Syncer, v.known); err != nil {
+		return false // the run says what is wrong
+	}
+	v.scanned = time.Now()
+	v.status.Running, v.status.Doing = false, ""
+	v.publish()
+	return true
 }
 
 // writable says which folder the helper may not write to. Docker makes a missing
@@ -157,13 +211,16 @@ func (v *server) settings() bool {
 	return changed
 }
 
+// settingsNote is the file in the state folder that remember leaves.
+const settingsNote = "settings-saved"
+
 var errNoSettings = errors.New("the settings the plugin saved are gone from the shared folder, and maybe a proxy with them; turn the plugin off and on again to save them")
 
 // remember notes in the state folder that the plugin has saved settings. If
 // they vanish later, going on without them could mean going on without the
 // proxy. The note does not hold the settings themselves.
 func (v *server) remember(found bool) error {
-	note := filepath.Join(v.state, "settings-saved")
+	note := filepath.Join(v.state, settingsNote)
 	switch {
 	case found && v.chosen:
 		return nil
@@ -193,6 +250,7 @@ func (v *server) run(ctx context.Context) {
 		v.publish()
 		return
 	}
+	v.note(time.Time{}) // in case it does not get to its end
 	v.Fresh, v.Hold = recent, nil
 	if force {
 		v.Fresh = 0
@@ -210,17 +268,21 @@ func (v *server) run(ctx context.Context) {
 		return
 	}
 	v.status.Running, v.status.Doing, v.status.Last = false, "", time.Now()
-	next := v.every
+	next, soon := v.every, false
 	switch {
 	case errors.Is(err, upload.ErrRefused):
 		if v.Hold == nil {
 			v.refused = time.Now()
 		}
 		next = min(next, tryNext)
+	case errors.Is(err, playlist.ErrBlocked), errors.Is(err, playlist.ErrUnfiled):
+		say("%v", err)
+		v.status.Error = err.Error()
+		next = min(next, tryNext)
 	case err != nil:
 		say("%v", err)
 		v.status.Error = err.Error()
-		next = min(next, mend)
+		next, soon = min(next, mend), true
 	default:
 		v.refused = time.Time{}
 	}
@@ -229,6 +291,11 @@ func (v *server) run(ctx context.Context) {
 	}
 	v.status.Refused = !v.refused.IsZero()
 	v.status.Next = time.Now().Add(next)
+	if soon {
+		v.note(time.Time{})
+	} else {
+		v.note(v.status.Next)
+	}
 	v.publish()
 }
 
@@ -260,8 +327,11 @@ func (v *server) wait(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		proxy, bad := v.now.Proxy, v.bad != nil
+		proxy, bad, every := v.now.Proxy, v.bad != nil, v.every
 		changed := v.settings()
+		if v.every != every && v.status.Error == "" && !v.status.Refused && !v.status.Last.IsZero() {
+			v.status.Next = v.status.Last.Add(v.every)
+		}
 		if v.now.Proxy != proxy || bad != (v.bad != nil) {
 			// Another way to the internet is worth another try.
 			v.refused, v.again = time.Time{}, true
@@ -276,6 +346,9 @@ func (v *server) wait(ctx context.Context) {
 func (v *server) notes(ctx context.Context) (any bool) {
 	err := desk.Take(v.desk, func(id string, a playlist.Ask, err error) {
 		any = true
+		if _, done := v.status.Answers[id]; done {
+			return // the page asked twice
+		}
 		again := false
 		if err == nil {
 			switch {

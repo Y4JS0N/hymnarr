@@ -11,13 +11,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/Y4JS0N/hymnarr/internal/child"
 	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/route"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
@@ -147,7 +147,7 @@ func (g *Getter) Rename(ctx context.Context, file string, t spotify.Track) error
 
 // ytdlp are the arguments for downloading one link into the folder.
 func ytdlp(work, link string) []string {
-	return []string{"--ignore-config", "--no-playlist", "--no-progress", "--quiet", "--no-warnings",
+	return []string{"--ignore-config", "--no-playlist", "--no-progress", "--quiet", "--no-warnings", "--socket-timeout", "30",
 		// ffmpeg ignores some kinds of proxy, so it must not load anything
 		// itself. Streams in odd formats are handed to it all the same, and
 		// then it may open files only.
@@ -226,11 +226,14 @@ func (g *Getter) finish(ctx context.Context, r Report, dir, id, link string, des
 // cover saves a picture as a square JPEG. Video pictures are wide: the middle
 // is the album art on releases, and the subject on most others.
 func (g *Getter) cover(ctx context.Context, from, to string) error {
+	if !strings.HasPrefix(from, "https://") {
+		return errors.New("its address is not a safe one")
+	}
 	raw := to + ".raw"
 	if err := g.save(ctx, from, raw); err != nil {
 		return err
 	}
-	_, err := run(ctx, "ffmpeg", "-nostdin", "-v", "error", "-i", raw, "-frames:v", "1",
+	_, err := run(ctx, "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", raw, "-frames:v", "1",
 		"-vf", "crop='min(iw,ih)':'min(iw,ih)',scale='min(1000,iw)':-1", "-q:v", "3", to)
 	return err
 }
@@ -255,14 +258,24 @@ func FileName(s string) string {
 }
 
 func run(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = route.Env()
+	online, most := name == "yt-dlp", child.Offline
+	if online {
+		most = child.Online
+	}
+	ctx, stop := context.WithTimeout(ctx, most)
+	defer stop()
+	cmd := child.Command(ctx, online, name, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "", fmt.Errorf("%s took too long", name)
+	} else if err != nil {
 		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
-		return "", fmt.Errorf("%s: %s", name, lines[len(lines)-1])
+		if last := lines[len(lines)-1]; last != "" {
+			return "", fmt.Errorf("%s: %s", name, route.Redact(last))
+		}
+		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	return string(out) + stderr.String(), nil
 }
@@ -311,7 +324,14 @@ func (g *Getter) open(ctx context.Context, address string) (*http.Response, erro
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "hymnarr (https://github.com/Y4JS0N/hymnarr)")
-	res, err := g.HTTP.Do(req)
+	c := *g.HTTP
+	c.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if r.URL.Scheme != via[0].URL.Scheme || len(via) > 5 {
+			return errors.New("sent elsewhere")
+		}
+		return nil
+	}
+	res, err := c.Do(req)
 	if err != nil {
 		return nil, errors.New("not reachable")
 	}

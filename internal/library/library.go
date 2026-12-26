@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/Y4JS0N/hymnarr/internal/child"
 	"github.com/Y4JS0N/hymnarr/internal/genre"
 	"github.com/Y4JS0N/hymnarr/internal/match"
 )
@@ -198,7 +198,21 @@ func (s Scanner) Library(ctx context.Context, root, memory string) (*Library, er
 		// What was read counts for the next time; the rest is still without form.
 		return nil, errors.Join(err, Save(memory, files))
 	}
+	if !There(root, files) { // it went away in the middle, so some may be missing
+		return nil, ErrUnread
+	}
 	return New(files), Save(memory, files)
+}
+
+// There says whether at least one of a few of these files is still on disk.
+func There(root string, files []File) bool {
+	step := len(files)/10 + 1
+	for i := 0; i < len(files); i += step {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(files[i].Path))); err == nil {
+			return true
+		}
+	}
+	return len(files) == 0
 }
 
 // Removed reads folders of songs someone threw out. Emptying such a folder is
@@ -410,7 +424,7 @@ func read(ctx context.Context, root, reader string, files []File, fresh []int) (
 		line, _ := json.Marshal(path)
 		in.Write(append(line, '\n'))
 	}
-	cmd := exec.CommandContext(ctx, "python3", reader)
+	cmd := child.Command(ctx, false, "python3", reader)
 	cmd.Stdin = strings.NewReader(in.String())
 	out, err := cmd.StdoutPipe()
 	if err != nil {

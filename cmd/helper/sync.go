@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Y4JS0N/hymnarr/internal/fetch"
@@ -32,6 +33,9 @@ type options struct {
 	music, inbox, state, out, up string
 	limit                        int
 	dry, takeOver, filing, fresh bool
+
+	lock    *os.File        // held as long as the helper runs
+	spotify *spotify.Client // kept, as it remembers what it read
 }
 
 func (o *options) flags(name string) *flag.FlagSet {
@@ -68,6 +72,10 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 			say("not a link this can read: %s", line)
 		}
 	}
+	var err error
+	if o.lock, err = alone(o.state); err != nil {
+		return nil, nil, err
+	}
 	memory := filepath.Join(o.state, "sync.json")
 	st, err := playlist.Load(memory)
 	if err != nil {
@@ -86,6 +94,20 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 		s.Shelf = &shelf.Shelf{Root: o.music, Inbox: o.inbox}
 	}
 	return s, sources, nil
+}
+
+// alone makes sure no other helper uses the folder, as two would overwrite what
+// the other remembers. The lock ends with the process, however that ends.
+func alone(state string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(state, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); errors.Is(err, syscall.EWOULDBLOCK) {
+		f.Close()
+		return nil, fmt.Errorf("another helper is running with the folder %s", state)
+	}
+	return f, nil // some network shares have no locks, which is no reason to stop
 }
 
 // scan reads what is in the library now.
@@ -109,6 +131,9 @@ func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Art
 		known = upload.NewArtists(names)
 	}
 	g, sp := tools()
+	if o.spotify == nil {
+		o.spotify = sp
+	}
 	deezer := &genre.Deezer{HTTP: g.HTTP}
 	g.Genres = func(ctx context.Context, t spotify.Track) []string {
 		var others []string
@@ -123,7 +148,10 @@ func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Art
 			return found
 		})
 	}
-	s.Library, s.Removed, s.Remote = lib, thrown, &remote{g, sp, known, o.inbox}
+	s.Library, s.Removed, s.Remote = lib, thrown, &remote{g, o.spotify, known, o.inbox}
+	if o.filing && !o.dry {
+		return writable(o.music) // or songs would pile up in the inbox
+	}
 	return nil
 }
 
@@ -131,6 +159,9 @@ func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Art
 func sync(ctx context.Context, args []string, known upload.Artists) error {
 	var o options
 	if err := o.flags("sync").Parse(args); err != nil {
+		return err
+	}
+	if err := sameWay("/desk", o.state); err != nil {
 		return err
 	}
 	s, sources, err := o.syncer()

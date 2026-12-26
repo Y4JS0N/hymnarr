@@ -6,6 +6,7 @@ const STEP = 100; // rows shown at once
 const HELPER_QUIET = 2 * 60e3, HELPER_BUSY = 30 * 60e3; // reading a large library takes a while
 
 let status = null, trouble = '', tab = 'decide', query = '', turn = 0, tabChosen = false;
+let skew = 0, silent = 0; // how far this clock is ahead of the server's; polls without an answer
 const shown = {};          // rows shown per heading
 const waiting = new Map(); // note id -> { since, song, done, form }
 let editing = null;        // { song, kind }: the row with an open form
@@ -33,20 +34,30 @@ function load(address) {
 }
 
 const page = {
-  show(s) { status = s; trouble = ''; settle(); draw(); },
+  show(s) { heard(s); status = s; trouble = ''; settle(); draw(); },
   same(s) {
     const back = trouble;
+    heard(s);
     status.alive = s.alive; trouble = '';
     back ? draw() : head();
     expire();
   },
-  trouble(t) { trouble = t; draw(); },
+  trouble(t) { silent = 0; trouble = t; draw(); },
   left(n) { if (n.error) finish(n.id, n.error); },
 };
 globalThis.page = page;
 
+function heard(s) {
+  silent = 0;
+  if (s.now) skew = Date.now() - new Date(s.now);
+}
+const now = () => Date.now() - skew;
+
 async function poll() {
-  await load(`status/${status?.version || '0'}.${++turn}.js`);
+  const version = /^[0-9a-f]{1,16}$/.test(status?.version) ? status.version : '0';
+  silent++; // an answer sets it back, but any page may come in its place
+  await load(`status/${version}.${++turn}.js`);
+  if (silent === 3) { trouble = 'silent'; draw(); }
   const soon = waiting.size > 0 || status?.running;
   setTimeout(poll, document.hidden ? 15000 : soon ? 1000 : 4000);
 }
@@ -109,7 +120,7 @@ function toast(text, bad = false) {
 
 const relative = new Intl.RelativeTimeFormat(LANG, { numeric: 'auto' });
 function ago(iso) {
-  const s = (new Date(iso) - Date.now()) / 1000;
+  const s = (new Date(iso) - now()) / 1000;
   const [n, unit] = Math.abs(s) < 5400 ? [s / 60, 'minute'] : Math.abs(s) < 129600 ? [s / 3600, 'hour'] : [s / 86400, 'day'];
   return relative.format(Math.round(n), unit);
 }
@@ -119,7 +130,7 @@ const name = (x) => x.title ? [(x.artists || []).join(', '), x.title].filter(Boo
 const GUIDE = 'https://github.com/Y4JS0N/hymnarr#set-up';
 const watch = (id) => `https://www.youtube.com/watch?v=${id}`;
 
-const alive = () => status && Date.now() - new Date(status.alive) < (status.running ? HELPER_BUSY : HELPER_QUIET);
+const alive = () => status && now() - new Date(status.alive) < (status.running ? HELPER_BUSY : HELPER_QUIET);
 
 function doing(d) {
   if (d === 'scan') return W.scan;
@@ -132,6 +143,7 @@ function head() {
   const s = status;
   let text = W.loading, alarm = '';
   if (trouble === 'no folder') [text, alarm] = ['', W.noFolder];
+  else if (trouble === 'silent') [text, alarm] = ['', W.silent];
   else if (trouble) [text, alarm] = ['', W.unreadable];
   else if (s && !s.version) text = W.notYetSetUp;
   else if (s && !alive()) [text, alarm] = ['', W.noHelper];
@@ -231,7 +243,7 @@ function missingRow(x) {
     el('div', { className: 'what' },
       el('p', { className: 'name' }, name(x)),
       el('p', { className: 'sub' }, sub),
-      x.state === 'failed' ? el('p', { className: 'sub bad-text' }, W.errors[shortError(x.error)] || shortError(x.error)) : null),
+      x.error && (x.state === 'failed' || x.state === 'got') ? el('p', { className: 'sub bad-text' }, W.errors[shortError(x.error)] || shortError(x.error)) : null),
     isOpen(x, 'link') ? linkForm(x) : el('div', { className: 'acts' },
       gone ? act(W.bring, x.id, { do: 'bring', song: x.id }) : null,
       x.state === 'failed' || x.state === 'nomatch' ? act(W.retry, x.id, { do: 'retry', song: x.id }) : null,

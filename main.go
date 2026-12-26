@@ -223,9 +223,12 @@ func (p *plugin) status(seen string) []byte {
 		return script("page.trouble", "unreadable")
 	}
 	if s.Version != "" && s.Version == seen {
-		return script("page.same", map[string]any{"alive": s.Alive})
+		return script("page.same", map[string]any{"alive": s.Alive, "now": time.Now()})
 	}
-	return script("page.show", s)
+	return script("page.show", struct {
+		desk.Status
+		Now time.Time `json:"now"` // the browser's clock may be wrong
+	}{s, time.Now()})
 }
 
 func (p *plugin) note(text string) []byte {

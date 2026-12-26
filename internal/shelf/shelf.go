@@ -44,7 +44,7 @@ func (s *Shelf) Put(name string, t upload.Track, lib *library.Library) (string, 
 // put is Put for a song that may be in the library already, at own. If that
 // is where it belongs it takes that file's place, and stayed is true.
 func (s *Shelf) put(name string, t upload.Track, lib *library.Library, own string) (to string, stayed bool, err error) {
-	if !s.there(lib) {
+	if !s.There(lib) {
 		return "", false, ErrAway
 	}
 	artist, err := existing(s.Root, artistFolder(t), sameName)
@@ -133,20 +133,11 @@ func (s *Shelf) SetAside(name string) error {
 	return err
 }
 
-// there says whether at least one of a few known songs is still on disk. None
-// are known only in a library the owner called new, as a scan refuses any
-// other without songs.
-func (s *Shelf) there(lib *library.Library) bool {
-	if _, err := os.Stat(s.Root); err != nil {
-		return false
-	}
-	step := len(lib.Files)/10 + 1
-	for i := 0; i < len(lib.Files); i += step {
-		if _, err := os.Stat(filepath.Join(s.Root, filepath.FromSlash(lib.Files[i].Path))); err == nil {
-			return true
-		}
-	}
-	return len(lib.Files) == 0
+// There says whether the library's disk is still there. No songs are known only
+// in a library the owner called new, as a scan refuses any other without songs.
+func (s *Shelf) There(lib *library.Library) bool {
+	_, err := os.Stat(s.Root)
+	return err == nil && library.There(s.Root, lib.Files)
 }
 
 func artistFolder(t upload.Track) string {
@@ -157,8 +148,10 @@ func artistFolder(t upload.Track) string {
 	return fetch.FileName(name)
 }
 
+var year = regexp.MustCompile(`^\d{4}`)
+
 func albumFolder(t upload.Track) string {
-	if len(t.Date) >= 4 {
+	if year.MatchString(t.Date) {
 		// The year goes last, so a long name must be cut before it is added.
 		return fetch.FileName(short(t.Album)) + " (" + t.Date[:4] + ")"
 	}
