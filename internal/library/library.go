@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -42,6 +43,9 @@ type File struct {
 
 // form goes up when more is read from the tags, so old notes are made anew.
 const form = 2
+
+// karaoke albums often name the version nowhere but in the album.
+var karaoke = regexp.MustCompile(`(?i)karaoke`)
 
 // Library is ready to be asked for songs.
 type Library struct {
@@ -75,7 +79,11 @@ func (l *Library) index(i int, f File) {
 			l.genres[artist][g]++
 		}
 	}
-	l.prepared = append(l.prepared, match.Prepare(match.Song{Title: f.Title, Artists: f.Artists, Seconds: f.Seconds, ISRC: f.ISRC}))
+	title := f.Title
+	if karaoke.MatchString(filepath.Base(filepath.Dir(f.Path))) {
+		title += " (Karaoke)"
+	}
+	l.prepared = append(l.prepared, match.Prepare(match.Song{Title: title, Artists: f.Artists, Seconds: f.Seconds, ISRC: f.ISRC}))
 }
 
 // Remove forgets a song that is no longer on disk.

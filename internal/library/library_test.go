@@ -255,3 +255,20 @@ func TestSpotifyLink(t *testing.T) {
 		t.Error("a removed file is still known")
 	}
 }
+
+func TestKaraokeAlbum(t *testing.T) {
+	files := []File{{Path: "Band/Band Karaoke_ 1989 (2014)/06 Song.mp3", Title: "Song", Artists: []string{"Band"}, Seconds: 219}}
+	want := match.Song{Title: "Song", Artists: []string{"Band"}, Seconds: 219}
+	if at, ok := New(files).Find(want); ok {
+		t.Errorf("took %q for the song", at)
+	}
+	want.Title = "Song (Karaoke)"
+	if _, ok := New(files).Find(want); !ok {
+		t.Error("the karaoke version is not found")
+	}
+	files = append(files, File{Path: "Band/1989/06 Song.mp3", Title: "Song", Artists: []string{"Band"}, Seconds: 219})
+	want.Title = "Song"
+	if at, _ := New(files).Find(want); at != files[1].Path {
+		t.Errorf("found %q", at)
+	}
+}
