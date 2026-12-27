@@ -28,7 +28,7 @@ const (
 	rest    = time.Hour        // how long YouTube is left alone after it refused
 	tryNext = 3 * time.Hour    // the next run after a refusal
 	mend    = 10 * time.Minute // the next run after something went wrong
-	answers = 50
+	answers = 1000             // kept for the page, which may leave many notes during one download
 )
 
 // server runs the sync by the clock and whenever the page asks for something.

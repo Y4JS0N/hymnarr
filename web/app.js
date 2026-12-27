@@ -77,7 +77,7 @@ function encode(text) {
 async function send(ask, then = {}) {
   const id = newID();
   waiting.set(id, { since: Date.now(), song: ask.song || ask.link, ...then });
-  toast(W.sending);
+  if (!then.at) toast(W.sending);
   draw();
   if (!await load(`note/${encode(JSON.stringify({ id, ...ask }))}.js`)) finish(id, W.lost);
 }
@@ -86,9 +86,9 @@ function finish(id, error) {
   const w = waiting.get(id);
   if (!w) return;
   waiting.delete(id);
-  if (error) toast(W.errors[error] || error, true);
+  if (error) toast((w.at ? `${w.at}: ` : '') + (W.errors[error] || error), true);
   else {
-    toast(w.done || W.done);
+    if (!w.at) toast(w.done || W.done);
     w.after?.();
   }
   draw();
@@ -101,7 +101,22 @@ function settle() {
 
 function expire() {
   // While a song downloads the helper reads no notes, which can take a minute or two.
-  for (const [id, w] of waiting) if (Date.now() - w.since > 5 * 60e3 || Date.now() - w.since > 20e3 && !alive()) finish(id, W.lost);
+  for (const [id, w] of waiting) if (Date.now() - w.since > (w.at ? HELPER_BUSY : 5 * 60e3) || Date.now() - w.since > 20e3 && !alive()) finish(id, W.lost);
+}
+
+// The helper may take minutes to answer, so a pressed button counts at once. If
+// the helper then refuses, the row comes back and the message names it.
+const FORESEEN = {
+  skip: { state: 'gone', offer: null }, bring: { state: '', asked: true }, retry: { state: '', asked: true },
+  pick: { state: '', offer: null, asked: true }, refuse: { state: '', offer: null }, right: { doubt: false },
+};
+function foreseen() {
+  const pressed = new Map([...waiting.values()].filter((w) => w.at).map((w) => [w.song, w.do]));
+  const turned = (x) => pressed.has(x.id) ? { ...x, ...FORESEEN[pressed.get(x.id)] } : x;
+  return {
+    songs: (status.songs || []).map(turned), filed: (status.filed || []).map(turned),
+    lists: (status.lists || []).filter((l) => pressed.get(l.link) !== 'drop'),
+  };
 }
 
 const busy = (key) => [...waiting.values()].some((w) => w.song === key);
@@ -163,8 +178,12 @@ function head() {
 
 // Rows.
 
-function act(word, key, ask, then, quiet = true) {
-  return el('button', { type: 'button', className: quiet ? 'quiet' : '', disabled: busy(key), onclick: () => send(ask, then) }, word);
+// at names the row in case the helper refuses.
+function act(word, key, ask, at, quiet = true) {
+  return el('button', { type: 'button', className: quiet ? 'quiet' : '', disabled: busy(key), onclick: () => {
+    if (editing?.song === key) editing = null;
+    send(ask, { at, do: ask.do });
+  } }, word);
 }
 
 function copy(link, e, said) {
@@ -201,9 +220,9 @@ function offerRow(x) {
         el('dt', {}, W.found), el('dd', {}, `${name(o)} ${length(o.seconds)}`),
         el('dt', {}, 'Link'), el('dd', {}, outside(watch(o.id), `youtu.be/${o.id}`)))),
     el('div', { className: 'acts' },
-      act(W.use, x.id, { do: 'pick', song: x.id }, {}, false),
-      act(W.other, x.id, { do: 'refuse', song: x.id }),
-      act(W.skip, x.id, { do: 'skip', song: x.id }),
+      act(W.use, x.id, { do: 'pick', song: x.id }, name(x), false),
+      act(W.other, x.id, { do: 'refuse', song: x.id }, name(x)),
+      act(W.skip, x.id, { do: 'skip', song: x.id }, name(x)),
       copyButton(watch(o.id))));
 }
 
@@ -241,7 +260,7 @@ function filedRow(x) {
       el('p', { className: 'name' }, name(x)),
       el('p', { className: 'sub' }, x.doubt ? `${W.upload}: «${x.upload}» ${W.by} ${x.uploader}` : ago(x.filed))),
     isOpen(x, 'name') ? null : el('div', { className: 'acts' },
-      x.doubt ? act(W.right, x.id, { do: 'right', song: x.id }) : null,
+      x.doubt ? act(W.right, x.id, { do: 'right', song: x.id }, name(x)) : null,
       el('button', { type: 'button', className: 'quiet', disabled: busy(x.id), onclick: open(x, 'name') }, W.edit)),
     isOpen(x, 'name') ? nameForm(x) : null);
 }
@@ -255,10 +274,10 @@ function missingRow(x) {
       el('p', { className: 'sub' }, sub),
       x.error && (x.state === 'failed' || x.state === 'got') ? el('p', { className: 'sub bad-text' }, W.errors[shortError(x.error)] || shortError(x.error)) : null),
     isOpen(x, 'link') ? linkForm(x) : el('div', { className: 'acts' },
-      gone ? act(W.bring, x.id, { do: 'bring', song: x.id }) : null,
-      x.state === 'failed' || x.state === 'nomatch' ? act(W.retry, x.id, { do: 'retry', song: x.id }) : null,
+      gone ? act(W.bring, x.id, { do: 'bring', song: x.id }, name(x)) : null,
+      x.state === 'failed' || x.state === 'nomatch' ? act(W.retry, x.id, { do: 'retry', song: x.id }, name(x)) : null,
       gone ? null : el('button', { type: 'button', className: 'quiet', disabled: busy(x.id), onclick: open(x, 'link') }, W.own),
-      gone ? null : act(W.skip, x.id, { do: 'skip', song: x.id })));
+      gone ? null : act(W.skip, x.id, { do: 'skip', song: x.id }, name(x))));
 }
 const shortError = (e) => (e || '').replace(/^download: /, '');
 
@@ -271,7 +290,7 @@ function listRow(l) {
       el('p', { className: 'sub' }, sub),
       l.error ? el('p', { className: 'sub bad-text' }, W.errors[l.error] || l.error) : null),
     el('div', { className: 'acts' }, isOpen({ id: l.link }, 'drop')
-      ? [el('span', { className: 'sub' }, W.dropSure), act(W.drop, l.link, { do: 'drop', link: l.link }, { after: () => { editing = null; } }, false),
+      ? [el('span', { className: 'sub' }, W.dropSure), act(W.drop, l.link, { do: 'drop', link: l.link }, l.name || l.link, false),
         el('button', { type: 'button', className: 'quiet', onclick: () => { editing = null; draw(true); } }, W.cancel)]
       : el('button', { type: 'button', className: 'plain', onclick: () => { editing = { song: l.link, kind: 'drop' }; draw(true); } }, W.drop)));
 }
@@ -297,7 +316,7 @@ function group(title, hint, rows, row) {
 const none = (text) => [el('p', { className: 'empty' }, text)];
 
 function views() {
-  const songs = status.songs || [], filed = status.filed || [];
+  const { songs, filed, lists } = foreseen();
   // A song a person has just decided on waits for its download, not for them.
   const offers = songs.filter((x) => x.state === 'nomatch' && x.offer), doubts = filed.filter((x) => x.doubt);
   const missing = songs.filter((x) => x.state !== 'gone');
@@ -306,9 +325,9 @@ function views() {
       const all = [...group(W.offers, W.offersHint, offers, offerRow), ...group(W.doubts, W.doubtsHint, doubts, filedRow)];
       return all.length ? all : none(W.noDecide);
     } },
-    lists: { count: (status.lists || []).length, rows: () => {
-      if (!status.lists?.length) return none(W.noLists);
-      const of = (kind) => status.lists.filter((l) => (l.kind || 'playlist') === kind).reverse(); // newest first
+    lists: { count: lists.length, rows: () => {
+      if (!lists.length) return none(W.noLists);
+      const of = (kind) => lists.filter((l) => (l.kind || 'playlist') === kind).reverse(); // newest first
       return Object.entries(W.kinds).flatMap(([kind, title]) => group(title, '', of(kind), listRow));
     } },
     missing: { count: missing.length, rows: () => {
