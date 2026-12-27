@@ -312,7 +312,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			return ctx.Err()
 		}
 		x := e.Song
-		if e.list.Off {
+		if e.list.Off && !x.kept() {
 			continue
 		}
 		c.Songs++
@@ -337,7 +337,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			return ErrStopped
 		}
 		// That can take minutes, and a person may have changed their mind.
-		if e.list.Off {
+		if e.list.Off && !x.kept() {
 			delete(done, x.ID) // another playlist may still want it
 			c.count(x)
 			continue
@@ -392,6 +392,9 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 func (st *State) Waits() bool {
 	for _, l := range st.Lists {
 		if l.Off {
+			if slices.ContainsFunc(l.Songs, func(x *Song) bool { return x.Want && x.Next.IsZero() }) {
+				return true
+			}
 			continue
 		}
 		if l.Read.IsZero() && l.Error == "" || slices.ContainsFunc(l.Songs, func(x *Song) bool { return x.asked() && x.Next.IsZero() }) {
@@ -404,12 +407,17 @@ func (st *State) Waits() bool {
 // asked says whether a person waits for this song.
 func (x *Song) asked() bool { return x.Want || x.Soon || x.Pick != "" }
 
+// kept says whether the song is still seen to when its link was dropped: a
+// person asked for it back, or its download is not filed yet.
+func (x *Song) kept() bool { return x.Want || x.State == Got }
+
 type entry struct {
 	*Song
 	list *List
 }
 
-// songs are those of all sources, with what a person asked for first.
+// songs are those of all sources, with what a person asked for first, and what
+// is kept of dropped links.
 func (s *Syncer) songs(sources []Source) []entry {
 	var first, rest []entry
 	for _, src := range sources {
@@ -419,6 +427,16 @@ func (s *Syncer) songs(sources []Source) []entry {
 				first = append(first, entry{x, l})
 			} else {
 				rest = append(rest, entry{x, l})
+			}
+		}
+	}
+	for _, l := range s.State.Lists {
+		if !l.Off || slices.ContainsFunc(sources, func(src Source) bool { return src.Link == l.Link }) {
+			continue
+		}
+		for _, x := range l.Songs {
+			if x.kept() {
+				first = append(first, entry{x, l})
 			}
 		}
 	}

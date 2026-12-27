@@ -65,14 +65,14 @@ func TestDescribe(t *testing.T) {
 	st := &playlist.State{Lists: []*playlist.List{
 		{Title: "One", Songs: []*playlist.Song{x("old", "here", 0), x("new", "here", 9), x("guess", "here", 5), x("gone", "gone", 0)}},
 		{Title: "Two", Songs: []*playlist.Song{x("new", "here", 9), x("wait", "", 0)}},
-		{Title: "Off", Off: true, Songs: []*playlist.Song{x("off", "", 0)}},
+		{Title: "Off", Off: true, Songs: []*playlist.Song{x("off", "", 0), x("had", "here", 9), x("old", "gone", 0), x("back", "gone", 0)}},
 	}}
 	var s Status
 	s.Describe(st)
 	if len(s.Lists) != 2 || s.Lists[0].Here != 3 || s.Lists[0].Gone != 1 {
 		t.Errorf("lists %+v", s.Lists)
 	}
-	if len(s.Songs) != 2 || s.Songs[0].ID != "gone" || s.Songs[1].ID != "wait" {
+	if len(s.Songs) != 3 || s.Songs[0].ID != "gone" || s.Songs[1].ID != "wait" || s.Songs[2].ID != "back" {
 		t.Errorf("songs %+v", s.Songs)
 	}
 	if len(s.Filed) != 2 || s.Filed[0].ID != "new" || s.Filed[1].Doubt == "" || s.Filed[0].Doubt != "" {

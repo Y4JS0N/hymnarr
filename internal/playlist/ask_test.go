@@ -151,3 +151,41 @@ func TestRunEndsEarly(t *testing.T) {
 		t.Errorf("what a person asked for comes first, not %q", asked)
 	}
 }
+
+func TestBringFromADroppedLink(t *testing.T) {
+	const link = "https://open.spotify.com/playlist/0123456789abcdefABCDEF"
+	l := newLab(t, song("a", "One"), song("b", "Two"), song("c", "Three"))
+	l.State.Fetched["a"], l.State.Fetched["b"] = true, true
+	l.do(t, Ask{Do: Add, Link: link}, true)
+	l.Dry = true
+	run := func() string {
+		t.Helper()
+		l.site.asked = nil
+		if _, err := l.Run(context.Background(), l.State.Active()); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(l.site.asked, " ")
+	}
+	run()
+	l.Dry = false
+	l.do(t, Ask{Do: Drop, Link: link}, false)
+	if asked := run(); asked != "" || l.State.Waits() {
+		t.Fatalf("a dropped link asked for %q", asked)
+	}
+	// Dropping the link again takes back what was asked for.
+	l.do(t, Ask{Do: Bring, Song: "a"}, true)
+	l.do(t, Ask{Do: Drop, Link: link}, false)
+	if asked := run(); asked != "" || l.first().State != Gone {
+		t.Fatalf("asked for %q, %+v", asked, l.first())
+	}
+	l.do(t, Ask{Do: Bring, Song: "a"}, true)
+	if !l.State.Waits() {
+		t.Error("nothing waits")
+	}
+	if asked := run(); asked != "a" || l.first().State != Got {
+		t.Fatalf("asked for %q, %+v", asked, l.first())
+	}
+	if asked := run(); asked != "" || l.State.Waits() {
+		t.Errorf("asked for %q again", asked)
+	}
+}

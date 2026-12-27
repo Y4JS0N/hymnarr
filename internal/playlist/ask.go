@@ -40,14 +40,19 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 	if a.Do == Add || a.Do == Drop {
 		return s.source(a)
 	}
-	var same []*Song // the song can be on more than one list
+	// The song can be on more than one list. Those of dropped links come last,
+	// as they are not kept up to date.
+	var same, old []*Song
 	for _, l := range s.State.Lists {
 		for _, x := range l.Songs {
-			if x.ID == a.Song {
+			if x.ID == a.Song && l.Off {
+				old = append(old, x)
+			} else if x.ID == a.Song {
 				same = append(same, x)
 			}
 		}
 	}
+	same = append(same, old...)
 	if len(same) == 0 {
 		return false, errors.New("this song is on no list any more")
 	}
@@ -124,6 +129,12 @@ func (s *Syncer) source(a Ask) (bool, error) {
 		}
 		if a.Do == Drop {
 			l.Off = true
+			for _, x := range l.Songs { // what was asked back and has not come is removed again
+				if x.Want && x.State != Here && x.State != Got {
+					x.State, x.Error, x.Offer, x.Next, x.Soon, x.Pick = Gone, "", nil, time.Time{}, false, ""
+				}
+				x.Want = false
+			}
 			return false, s.Save()
 		}
 		if !l.Off {

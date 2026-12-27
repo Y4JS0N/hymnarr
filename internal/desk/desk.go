@@ -88,6 +88,11 @@ func (s *Status) Repeat(found []twins.Group) {
 	s.Twins = append([]twins.Group{}, found[:min(len(found), mostTwins)]...)
 }
 
+func show(l *playlist.List, x *playlist.Song) Song {
+	return Song{ID: x.ID, Title: x.Title, Artists: x.Artists, Seconds: x.Seconds, State: x.State, Error: x.Error, Next: x.Next, Filed: x.Filed,
+		Asked: x.Soon, Offer: x.Offer, Upload: x.Upload, Uploader: x.Uploader, Link: x.Link, List: cmp.Or(l.Name, l.Title)}
+}
+
 // Describe fills in the lists and songs.
 func (s *Status) Describe(st *playlist.State) {
 	s.Lists, s.Songs, s.Filed = []List{}, []Song{}, []Song{}
@@ -108,8 +113,7 @@ func (s *Status) Describe(st *playlist.State) {
 				continue
 			}
 			seen[x.ID] = true
-			y := Song{ID: x.ID, Title: x.Title, Artists: x.Artists, Seconds: x.Seconds, State: x.State, Error: x.Error, Next: x.Next, Filed: x.Filed,
-				Asked: x.Soon, Offer: x.Offer, Upload: x.Upload, Uploader: x.Uploader, Link: x.Link, List: cmp.Or(l.Name, l.Title)}
+			y := show(l, x)
 			if x.State != playlist.Here {
 				s.Songs = append(s.Songs, y)
 			} else if !x.Filed.IsZero() {
@@ -120,6 +124,18 @@ func (s *Status) Describe(st *playlist.State) {
 			}
 		}
 		s.Lists = append(s.Lists, v)
+	}
+	// What was removed can be fetched again, also when its link was dropped.
+	for _, l := range st.Lists {
+		if !l.Off {
+			continue
+		}
+		for _, x := range l.Songs {
+			if !seen[x.ID] && x.State != playlist.Here && (x.State == playlist.Gone || x.Want) {
+				seen[x.ID] = true
+				s.Songs = append(s.Songs, show(l, x))
+			}
+		}
 	}
 	slices.SortStableFunc(s.Filed, func(a, b Song) int { return b.Filed.Compare(a.Filed) })
 	kept := s.Filed[:0]
