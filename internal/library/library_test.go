@@ -242,3 +242,16 @@ func TestPresent(t *testing.T) {
 		t.Errorf("%d changes, %+v", l.Changes(), got)
 	}
 }
+
+func TestSpotifyLink(t *testing.T) {
+	l := New([]File{{Path: "a", Title: "One [Demo 1]", Upload: "aaaaaaaaaaa", Spotify: "3qGHAKgjQruzj6doKkyEb5"}})
+	for _, id := range []string{"aaaaaaaaaaa", "3qGHAKgjQruzj6doKkyEb5"} {
+		if at, ok := l.Upload(id); !ok || at != "a" {
+			t.Errorf("%s is at %q", id, at)
+		}
+	}
+	l.Remove("a")
+	if _, ok := l.Upload("3qGHAKgjQruzj6doKkyEb5"); ok {
+		t.Error("a removed file is still known")
+	}
+}

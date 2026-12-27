@@ -33,14 +33,15 @@ type File struct {
 	Artists []string `json:"artists"`
 	Seconds float64  `json:"seconds"`
 	ISRC    string   `json:"isrc,omitempty"`
-	Upload  string   `json:"upload,omitempty"` // the video it was made from
+	Upload  string   `json:"upload,omitempty"`  // the video it was made from
+	Spotify string   `json:"spotify,omitempty"` // the song it was fetched for, whatever its title says
 	Genres  []string `json:"genres,omitempty"`
 	Error   string   `json:"error,omitempty"`
 	Form    int      `json:"form"` // which fields were read, see form
 }
 
 // form goes up when more is read from the tags, so old notes are made anew.
-const form = 1
+const form = 2
 
 // Library is ready to be asked for songs.
 type Library struct {
@@ -62,8 +63,8 @@ func New(files []File) *Library {
 
 func (l *Library) index(i int, f File) {
 	l.paths[f.Path] = true
-	if f.Upload != "" {
-		l.uploads[f.Upload] = i
+	for _, id := range f.ids() {
+		l.uploads[id] = i
 	}
 	if len(f.Artists) > 0 {
 		artist := match.Fold(f.Artists[0])
@@ -84,8 +85,10 @@ func (l *Library) Remove(path string) {
 	for i, f := range l.Files {
 		if f.Path == path {
 			l.prepared[i] = match.Prepared{}
-			if at, ok := l.uploads[f.Upload]; ok && at == i {
-				delete(l.uploads, f.Upload)
+			for _, id := range f.ids() {
+				if at, ok := l.uploads[id]; ok && at == i {
+					delete(l.uploads, id)
+				}
 			}
 		}
 	}
@@ -133,7 +136,18 @@ func (l *Library) Genres(artist string) []string {
 // Has says whether a file is there.
 func (l *Library) Has(path string) bool { return l.paths[path] }
 
-// Upload finds the song made from exactly this video.
+// ids are those of the video and of the Spotify song. Their lengths differ, so
+// one is never taken for the other.
+func (f File) ids() (ids []string) {
+	for _, id := range []string{f.Upload, f.Spotify} {
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// Upload finds the song made from exactly this video or for this Spotify song.
 func (l *Library) Upload(id string) (string, bool) {
 	i, ok := l.uploads[id]
 	if !ok {
