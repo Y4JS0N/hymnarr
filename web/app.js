@@ -9,6 +9,7 @@ let status = null, trouble = '', tab = 'decide', query = '', turn = 0, tabChosen
 let skew = 0, silent = 0; // how far this clock is ahead of the server's; polls without an answer
 const shown = {};          // rows shown per heading
 const waiting = new Map(); // note id -> { since, song, done, form }
+let showGone = false;      // removed songs are out of the way until asked for
 let editing = null;        // { song, kind }: the row with an open form
 
 function el(tag, props = {}, ...children) {
@@ -267,7 +268,7 @@ function filedRow(x) {
 
 function missingRow(x) {
   const gone = x.state === 'gone';
-  const sub = [length(x.seconds), x.list, x.asked ? W.asked : x.next ? W.tryAt(ago(x.next)) : ''].filter(Boolean).join(' · ');
+  const sub = [length(x.seconds), x.list, gone ? '' : x.asked ? W.asked : x.next ? W.tryAt(ago(x.next)) : ''].filter(Boolean).join(' · ');
   return el('li', {},
     el('div', { className: 'what' },
       el('p', { className: 'name' }, name(x)),
@@ -336,7 +337,11 @@ function views() {
       const hits = songs.filter((x) => !q || name(x).toLowerCase().includes(q));
       const of = (state) => hits.filter((x) => x.state === state || state === 'waiting' && (x.state === '' || x.state === 'got'));
       const all = [...group(W.failed, '', of('failed'), missingRow), ...group(W.nomatch, '', of('nomatch'), missingRow),
-        ...group(W.waiting, '', of('waiting'), missingRow), ...group(W.goneTitle, W.goneHint, of('gone'), missingRow)];
+        ...group(W.waiting, '', of('waiting'), missingRow)];
+      const gone = of('gone');
+      if (!all.length && !q) all.push(...none(W.noMissing));
+      if (showGone || q) all.push(...group(W.goneTitle, W.goneHint, gone, missingRow));
+      if (gone.length && !q) all.push(el('button', { type: 'button', className: 'plain more', onclick: () => { showGone = !showGone; draw(true); } }, showGone ? W.hideGone : W.showGone(gone.length)));
       return [el('input', { id: 'find', className: 'find', type: 'search', value: query, placeholder: W.find, 'aria-label': W.find,
         oninput: (e) => { query = e.target.value; draw(true); } }), ...(all.length ? all : none(W.nothing))];
     } },
