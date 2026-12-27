@@ -26,8 +26,13 @@ import (
 // does not know it.
 const Sync = "sync"
 
+// Talk goes up by one when the plugin and the helper, which are updated apart
+// from each other, change what they say to each other.
+const Talk = 1
+
 // Status is all the page shows.
 type Status struct {
+	Talk    int               `json:"talk"` // of the helper; 0 before there was such a number
 	Version string            `json:"version"`
 	Alive   time.Time         `json:"alive"` // the helper runs if this is recent
 	Running bool              `json:"running"`

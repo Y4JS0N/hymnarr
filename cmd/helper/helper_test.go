@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,8 +10,11 @@ import (
 	"time"
 
 	"github.com/Y4JS0N/hymnarr/internal/desk"
+	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
 	"github.com/Y4JS0N/hymnarr/internal/route"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 func TestSettingsVanish(t *testing.T) {
@@ -147,11 +151,92 @@ func TestRested(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		if err := desk.SaveSettings(v.desk, v.start); err != nil {
+			t.Fatal(err)
+		}
 		if got := v.rested(context.Background()); got != c.want {
 			t.Errorf("%s: %v", c.what, got)
 		}
 		if c.want && (v.Library == nil || v.status.Running || time.Until(v.status.Next) > 25*time.Hour) {
 			t.Errorf("%s: %+v", c.what, v.status)
 		}
+	}
+}
+
+// still is a site where nothing new appears.
+type still struct {
+	playlist.Remote
+	runs *int
+}
+
+func (s still) Read(context.Context, string) (string, string, []upload.Track, error) {
+	*s.runs++
+	return "Gym", "playlist", []upload.Track{{Sure: true, Track: spotify.Track{ID: "a", Title: "One", Artists: []string{"Band"}}}}, nil
+}
+
+func started(t *testing.T) (v *server, runs *int) {
+	t.Helper()
+	runs = new(int)
+	lib := library.New([]library.File{{Path: "1", Title: "One", Artists: []string{"Band"}}})
+	v = &server{desk: t.TempDir(), scanned: time.Now(), options: options{state: t.TempDir()},
+		Syncer: &playlist.Syncer{State: &playlist.State{Fetched: map[string]bool{}}, Library: lib, Remote: still{runs: runs}, Now: time.Now, Say: t.Logf,
+			Save: func() error { return nil }}, start: desk.Settings{Hours: 24}}
+	v.Join([]playlist.Source{{Link: "https://example.com/list"}})
+	return v, runs
+}
+
+func TestLinksWaitForTheSettings(t *testing.T) {
+	defer route.Use("")
+	v, runs := started(t)
+	if v.run(context.Background()); v.bad != errNotYet || *runs != 0 {
+		t.Fatalf("before the plugin was there: %v, read %d times", v.bad, *runs)
+	}
+	if err := desk.SaveSettings(v.desk, v.start); err != nil {
+		t.Fatal(err)
+	}
+	if v.run(context.Background()); v.bad != nil || *runs != 1 || v.status.Error != "" {
+		t.Fatalf("after: %v, %q, read %d times", v.bad, v.status.Error, *runs)
+	}
+}
+
+func TestPlaylistsThatCannotBeWritten(t *testing.T) {
+	defer route.Use("")
+	v, runs := started(t)
+	if err := desk.SaveSettings(v.desk, v.start); err != nil {
+		t.Fatal(err)
+	}
+	above := filepath.Join(t.TempDir(), "gone")
+	v.out = filepath.Join(above, "lists")
+	v.run(context.Background())
+	if v.missed.IsZero() || !strings.HasPrefix(v.status.Error, noList) || time.Until(v.status.Next) < 23*time.Hour {
+		t.Fatalf("%q, next in %v", v.status.Error, time.Until(v.status.Next))
+	}
+	if err := os.Mkdir(above, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if v.list(); !v.missed.IsZero() || v.status.Error != "" || *runs != 1 {
+		t.Errorf("%q after %d runs", v.status.Error, *runs)
+	}
+	if _, err := os.Stat(filepath.Join(v.out, "Gym.m3u")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestBrokenRunsComeLessOften(t *testing.T) {
+	defer route.Use("")
+	v, _ := started(t)
+	if err := desk.SaveSettings(v.desk, v.start); err != nil {
+		t.Fatal(err)
+	}
+	v.Save = func() error { return errors.New("disk full") }
+	for _, want := range []time.Duration{10 * time.Minute, 20 * time.Minute, 40 * time.Minute, 80 * time.Minute, 160 * time.Minute, tryNext, tryNext} {
+		v.run(context.Background())
+		if got := time.Until(v.status.Next).Round(time.Minute); got != want {
+			t.Errorf("next in %v, want %v", got, want)
+		}
+	}
+	v.Save = func() error { return nil }
+	if v.run(context.Background()); v.broken != 0 || time.Until(v.status.Next) < 23*time.Hour {
+		t.Errorf("%d broken, next in %v", v.broken, time.Until(v.status.Next))
 	}
 }

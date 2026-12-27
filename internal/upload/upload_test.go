@@ -1,6 +1,10 @@
 package upload
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -81,5 +85,35 @@ func TestRead(t *testing.T) {
 	}
 	if _, err := parseInfo([]byte(`{"id":"x","title":"radio","live_status":"is_live","webpage_url":"https://www.youtube.com/watch?v=abcdefghijk"}`), nil); err == nil {
 		t.Fatal("a live stream was taken")
+	}
+}
+
+type answers map[string]string // address, and where it sends its visitors
+
+func (a answers) RoundTrip(r *http.Request) (*http.Response, error) {
+	to, ok := a[r.URL.String()]
+	if !ok {
+		return nil, errors.New("asked for " + r.URL.String())
+	}
+	w := httptest.NewRecorder()
+	if to != "" {
+		w.Header().Set("Location", to)
+		w.WriteHeader(http.StatusFound)
+	}
+	return w.Result(), nil
+}
+
+func TestStays(t *testing.T) {
+	c := &http.Client{Transport: answers{
+		"https://good.bandcamp.com/track/x": "", "https://old.bandcamp.com/track/x": "https://Good.Bandcamp.com/track/x", "https://Good.Bandcamp.com/track/x": "",
+		"https://bad.bandcamp.com/track/x": "https://192.168.1.1/", "https://plain.bandcamp.com/track/x": "http://good.bandcamp.com/track/x",
+	}}
+	for link, want := range map[string]bool{
+		"https://good.bandcamp.com/track/x": true, "https://old.bandcamp.com/track/x": true, "https://bad.bandcamp.com/track/x": false,
+		"https://plain.bandcamp.com/track/x": false, "https://gone.bandcamp.com/track/x": false, "https://www.youtube.com/watch?v=aaaaaaaaaaa": true,
+	} {
+		if err := Stays(context.Background(), c, link); (err == nil) != want {
+			t.Errorf("%s: %v", link, err)
+		}
 	}
 }

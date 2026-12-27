@@ -53,9 +53,9 @@ Is your music folder still empty? Then add `-new-library` to the end of `command
 
 **4. Install Hymnarr** on the Plugins page of HolyArrs and choose `/desk` as its folder. Open Hymnarr and paste a link.
 
-**Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account.
+**Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account. A Bandcamp page that leads to the artist's own website is not followed.
 
-**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp. If downloads start to fail, update first.
+**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.5` stays as it was. If downloads start to fail, update first.
 
 **Something wrong?** `docker compose logs hymnarr-helper` says what.
 
@@ -71,7 +71,7 @@ YouTube refuses many VPN addresses, and any address that asks too fast. The sett
 
 These go to the end of `command`. `docker compose run --rm hymnarr-helper serve -h` lists them all, such as `-dry` to download nothing, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp. How many songs and how often is set in the plugin.
 
-- `-take-over`: replace `.m3u` files another program wrote, if they are named like a playlist here. Without it they stay as they are.
+- `-take-over`: replace `.m3u` files another program wrote, if they are named like a playlist here. This happens once for each playlist. Without it they stay as they are.
 - `-new-library`: start with an empty library. Without it the helper takes an empty library folder for a disk that is not mounted, and stops.
 - `-removed <folder>`: songs in this folder are never fetched again, even after it is emptied or deleted. It may be given several times.
 
@@ -91,4 +91,4 @@ The plugin calls none. The helper calls Spotify, YouTube and YouTube Music, LRCL
 
 ## Licence
 
-[AGPL-3.0](LICENSE)
+Copyright © 2026 Y4JS0N. [AGPL-3.0-only](LICENSE). The helper's image also holds other programs with [licences of their own](helper/NOTICE.md).

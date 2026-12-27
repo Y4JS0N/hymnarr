@@ -67,6 +67,7 @@ type State struct {
 	Lists   []*List         `json:"lists"`
 	Fetched map[string]bool `json:"fetched"`
 	Marked  bool            `json:"marked,omitempty"` // the playlist files have their mark, see Write
+	Taken   map[string]bool `json:"taken,omitempty"`  // names of the playlist files TakeOver is done with
 }
 
 func Load(path string) (*State, error) {
@@ -114,7 +115,8 @@ type Syncer struct {
 	Between func(doing string) bool // called before each step; true ends the run early
 	Shelf   *shelf.Shelf            // files downloads in the library; without it they stay in the inbox
 	// TakeOver lets Write replace playlist files another program made, if they
-	// are named like a list here.
+	// are named like a list here. It does so once for each name, so that a person
+	// can still take the mark out of a file and keep it.
 	TakeOver bool
 
 	past past
@@ -172,8 +174,9 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 		if l.Off { // dropped a moment ago
 			continue
 		}
-		if s.Now().Sub(l.Read) < rests(l.Kind) ||
-			l.Error == "" && !l.Read.IsZero() && s.Now().Sub(l.Read) < s.Fresh {
+		// Below zero the clock was set back since, and nothing would be read
+		// until it caught up.
+		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
 			continue
 		}
 		if id := upload.Single(src.Link); id != "" {
@@ -298,13 +301,16 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			stop, others = ErrUnfiled, false
 		}
 	}
+	// late says whether the wait is over. One longer than a week was reckoned
+	// before the clock was set back.
+	late := func(x *Song) bool { return !s.Now().Before(x.Next) || x.Next.Sub(s.Now()) > 8*24*time.Hour }
 	// due brings a song up to date and says whether to download it now.
 	due := func(x *Song) bool {
 		s.look(x)
 		if x.State == Got { // left over from a run that could not file it
 			file(x)
 		}
-		return (!x.Left || x.asked()) && (x.State == "" || (x.State == Failed || x.State == NoMatch) && !s.Now().Before(x.Next)) &&
+		return (!x.Left || x.asked()) && (x.State == "" || (x.State == Failed || x.State == NoMatch) && late(x)) &&
 			open(x) && !s.Dry && (s.Limit <= 0 || tries < s.Limit)
 	}
 	for _, e := range s.songs(sources) {
@@ -324,7 +330,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			continue
 		}
 		now := due(x)
-		if x.Left && x.State == "" && !x.asked() { // another playlist may still want it
+		if x.Left && (x.State == "" || x.State == Failed || x.State == NoMatch) && !x.asked() { // another playlist may still want it
 			c.count(x)
 			continue
 		}

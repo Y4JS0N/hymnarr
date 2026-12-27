@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Y4JS0N/hymnarr/internal/child"
 	"github.com/Y4JS0N/hymnarr/internal/route"
@@ -78,6 +80,42 @@ func Parse(raw string) (string, bool) {
 	return "", false
 }
 
+// Sites keeps yt-dlp to the sites it has a reader for. Its general reader would
+// take a page from anywhere.
+const Sites = "default,-generic"
+
+// Stays makes sure that a Bandcamp page does not send its visitors elsewhere,
+// as its owner can choose. yt-dlp would follow, even into the network of the
+// person who only pasted a link.
+func Stays(ctx context.Context, client *http.Client, link string) error {
+	bandcamp := func(u *url.URL) bool {
+		return u.Scheme == "https" && u.Port() == "" && strings.HasSuffix(strings.ToLower(u.Hostname()), ".bandcamp.com")
+	}
+	req, err := http.NewRequestWithContext(ctx, "HEAD", link, nil)
+	if err != nil {
+		return err
+	}
+	if !bandcamp(req.URL) {
+		return nil
+	}
+	c := *client
+	c.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if !bandcamp(r.URL) || len(via) > 5 {
+			return errAway
+		}
+		return nil
+	}
+	res, err := c.Do(req)
+	if errors.Is(err, errAway) {
+		return errAway
+	} else if err != nil {
+		return errors.New("Bandcamp is not reachable")
+	}
+	return res.Body.Close()
+}
+
+var errAway = errors.New("this Bandcamp page sends its visitors to another website, which is not followed")
+
 // ErrRefused means YouTube takes this address for a robot. Asking on only
 // makes it last longer.
 var ErrRefused = errors.New("YouTube refuses this internet address for now")
@@ -109,7 +147,10 @@ func Read(ctx context.Context, link string, known Artists) (List, error) {
 	}
 	ctx, stop := context.WithTimeout(ctx, child.Online)
 	defer stop()
-	cmd := child.Command(ctx, true, "yt-dlp", "--ignore-config", "--socket-timeout", "30", "--no-playlist", "--flat-playlist", "--no-progress",
+	if err := Stays(ctx, route.Client(30*time.Second), clean); err != nil {
+		return List{}, fmt.Errorf("cannot read the link: %w", err)
+	}
+	cmd := child.Command(ctx, true, "yt-dlp", "--ignore-config", "--ies", Sites, "--socket-timeout", "30", "--no-playlist", "--flat-playlist", "--no-progress",
 		"--quiet", "--no-warnings", "-J", "--", clean)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 // Song is what is known about a recording. Seconds and ISRC may be empty.
@@ -80,7 +79,9 @@ type Prepared struct {
 	tail    *parsed // the title read without it
 	raw     string  // folded whole title
 	artists []string
-	joined  string
+	names   text // all artists
+	line    text // the whole title
+	called  text // the song's name alone
 }
 
 func Prepare(s Song) Prepared {
@@ -94,7 +95,7 @@ func Prepare(s Song) Prepared {
 		tail := parse(s.Title[at[1]:], p.artists)
 		p.head, p.tail = Fold(s.Title[:at[0]]), tail
 	}
-	p.joined = strings.Join(p.artists, "")
+	p.names, p.line, p.called = read(s.Artists...), read(s.Title), read(p.title.called)
 	return p
 }
 
@@ -111,12 +112,12 @@ func (want *Prepared) score(have *Prepared) float64 {
 		(want.Seconds == 0 || have.Seconds == 0 || math.Abs(want.Seconds-have.Seconds) <= 15) {
 		return 1
 	}
-	artist := artistScore(want.artists, have)
+	artist := artistScore(want, have)
 	if artist < 0.5 {
 		return 0.4 * artist
 	}
 	w := want.title
-	h, title := want.read(have)
+	h, title := want.reading(have)
 	// "Song (Lyric Video) made for the cinema": the same artist, the same length
 	// to the second and the whole name in front leave no doubt.
 	if artist >= 0.95 && want.Seconds > 0 && math.Abs(want.Seconds-have.Seconds) <= 2 && begins(h, w) {
@@ -156,9 +157,9 @@ func otherNote(w, h *parsed) bool {
 	return w.who != "" && h.who != "" && (digits(w.who) != digits(h.who) || ratio(w.who, h.who) < 0.6)
 }
 
-// read compares the titles and returns the reading of have that fits best.
+// reading compares the titles and returns the reading of have that fits best.
 // YouTube uploads often read "Artist - Title".
-func (want *Prepared) read(have *Prepared) (*parsed, float64) {
+func (want *Prepared) reading(have *Prepared) (*parsed, float64) {
 	w, h := want.title, have.title
 	if want.raw == have.raw {
 		return w, 1 // also when only one of them knows that "with X" is a guest
@@ -197,8 +198,8 @@ func (want Prepared) Near(have Prepared) float64 {
 	if want.Seconds > 0 && have.Seconds > 0 {
 		off = math.Abs(want.Seconds - have.Seconds)
 	}
-	h, title := want.read(&have)
-	artist := artistScore(want.artists, &have)
+	h, title := want.reading(&have)
+	artist := artistScore(&want, &have)
 	if off <= 2 && min(len(w.name), len(h.name)) >= 5 && digits(w.name) == digits(h.name) &&
 		(strings.HasPrefix(h.name, w.name) || strings.HasPrefix(w.name, h.name)) {
 		title = max(title, 0.8)
@@ -220,7 +221,7 @@ func (want Prepared) Near(have Prepared) float64 {
 // artist, such as its sped up one.
 func (want Prepared) Sibling(have Prepared) bool {
 	return want.title.name == have.title.name && !slices.Equal(want.title.versions, have.title.versions) &&
-		artistScore(want.artists, &have) >= 0.9
+		artistScore(&want, &have) >= 0.9
 }
 
 // Best returns the position of the library song that fits best, or -1 when
@@ -254,49 +255,6 @@ func titleScore(a, b *parsed) float64 {
 		return 0.7
 	}
 	return s
-}
-
-func artistScore(want []string, have *Prepared) float64 {
-	names, all, title := have.artists, have.joined, have.raw
-	best := 0.0
-	for i, f := range want {
-		if f == "" {
-			continue
-		}
-		score := 0.0
-		switch {
-		case slices.Contains(names, f):
-			score = 1
-		case utf8.RuneCountInString(f) >= 4 && strings.Contains(all, f):
-			score = 0.95
-		case utf8.RuneCountInString(f) >= 4 && strings.Contains(title, f):
-			score = 0.85
-		default:
-			for _, n := range names {
-				if utf8.RuneCountInString(n) >= 4 && strings.Contains(f, n) {
-					score = max(score, 0.9)
-				}
-				if !close(f, n) {
-					continue
-				}
-				if r := ratio(f, n); r >= 0.85 {
-					score = max(score, r*0.9)
-				}
-			}
-		}
-		if i > 0 {
-			score *= 0.95 // a guest alone is a slightly weaker sign
-		}
-		best = max(best, score)
-	}
-	return best
-}
-
-// close says whether two names could be 85% the same going by length alone,
-// which is far quicker to tell than ratio.
-func close(a, b string) bool {
-	x, y := utf8.RuneCountInString(a), utf8.RuneCountInString(b)
-	return 100*min(x, y) >= 85*max(x, y)
 }
 
 // ratio is 1 minus the edit distance over the longer length.

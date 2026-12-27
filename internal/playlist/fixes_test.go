@@ -316,3 +316,54 @@ func TestLongTitles(t *testing.T) {
 		t.Errorf("%q", found)
 	}
 }
+
+// A person can keep a file for good even while TakeOver stays on.
+func TestTakeOverOnce(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.Library = library.New([]library.File{file("1", "One")})
+	l.run(t, nil)
+	l.TakeOver = true
+	dir := t.TempDir()
+	path := filepath.Join(dir, "My List.m3u")
+	for i, step := range []struct {
+		before string
+		taken  bool
+	}{{"of another program\n", true}, {"kept by a person\n", false}} {
+		if err := os.WriteFile(path, []byte(step.before), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Write(dir, ".."); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(path); (string(b) != step.before) != step.taken {
+			t.Errorf("step %d: %s", i, b)
+		}
+	}
+}
+
+func TestAFailedSongThatLeftOnePlaylistIsTriedForTheOther(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.site.fail["a"] = errors.New("no")
+	l.run(t, nil)
+	first := l.State.Lists[0]
+	x := *first.Songs[0]
+	l.State.Lists = append(l.State.Lists, &List{Source: Source{Link: "https://example.com/other"}, Kind: "playlist", Songs: []*Song{&x}})
+	first.Songs[0].Left, l.site.songs, l.site.asked = true, nil, nil
+	l.now = l.now.Add(24 * time.Hour)
+	for _, s := range l.State.Lists {
+		s.Read = l.now
+	}
+	l.Fresh = time.Hour
+	if _, err := l.Run(context.Background(), l.State.Active()); err != nil || len(l.site.asked) != 1 {
+		t.Errorf("asked for %v: %v", l.site.asked, err)
+	}
+}
+
+func TestClockSetBack(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.run(t, nil)
+	l.now = l.now.Add(-48 * time.Hour)
+	if l.run(t, nil); l.site.reads != 2 {
+		t.Errorf("read %d times", l.site.reads)
+	}
+}

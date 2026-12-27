@@ -2,8 +2,10 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,5 +152,42 @@ func TestYtdlpArguments(t *testing.T) {
 	g, inbox, _ := workshop(t)
 	if _, err := g.finish(context.Background(), Report{}, inbox, "x", "live", nil); err == nil || !strings.Contains(err.Error(), "live stream") {
 		t.Errorf("%v", err)
+	}
+}
+
+// Some network shares and USB disks know no hard links.
+func TestKeepWithoutHardLinks(t *testing.T) {
+	defer func() { link = os.Link }()
+	link = func(string, string) error { return errors.New("operation not supported") }
+	dir := t.TempDir()
+	for _, want := range []string{"Band - One.opus", "Band - One (2).opus"} {
+		song := filepath.Join(t.TempDir(), "song.opus")
+		if err := os.WriteFile(song, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at, err := keep(song, dir, "", note{Track: upload.Track{Track: one}})
+		if b, _ := os.ReadFile(at); err != nil || filepath.Base(at) != want || string(b) != want {
+			t.Errorf("%s holds %q: %v", at, b, err)
+		}
+	}
+	if _, err := keep(filepath.Join(dir, "none"), dir, "", note{}); err == nil {
+		t.Error("a file that is not there was kept")
+	}
+	if err := place(filepath.Join(dir, "none"), filepath.Join(dir, "new")); err == nil {
+		t.Error("a file that is not there was moved")
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 2 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestCoversComeFromKnownPlaces(t *testing.T) {
+	for address, want := range map[string]bool{
+		"https://i.scdn.co/image/x": true, "https://i.ytimg.com/vi/x/hq.jpg": true, "https://f4.bcbits.com/img/x.jpg": true, "https://i1.sndcdn.com/x.jpg": true,
+		"https://192.168.1.1/x.jpg": false, "https://nas/x.jpg": false, "https://evilscdn.co/x": false, "https://i.scdn.co.evil.example/x": false, "https://i.scdn.co:8443/x": false,
+	} {
+		if u, _ := url.Parse(address); pictures(u) != want {
+			t.Errorf("%s: want %v", address, want)
+		}
 	}
 }

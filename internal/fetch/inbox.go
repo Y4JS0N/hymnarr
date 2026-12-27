@@ -81,14 +81,36 @@ func keep(song, dir, id string, n note) (string, error) {
 				return "", err
 			}
 		}
-		// Link fails when the name was taken just now.
-		if err := os.Link(song, to); err == nil {
+		if err := place(song, to); err == nil {
 			return to, nil
 		} else if !errors.Is(err, fs.ErrExist) {
 			return "", err
 		}
 	}
 	return "", errors.New("too many files with this name are already there")
+}
+
+// link is os.Link, which not every disk can do.
+var link = os.Link
+
+// place moves the file to a name that must be free. ErrExist means the name was
+// taken just now.
+func place(from, to string) error {
+	if err := link(from, to); err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if err = f.Close(); err == nil {
+		err = os.Rename(from, to)
+	}
+	if err != nil {
+		os.Remove(to) // the empty file made above
+		return err
+	}
+	return nil
 }
 
 const inUse = "lock"

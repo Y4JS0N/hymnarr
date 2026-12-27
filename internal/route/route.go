@@ -77,8 +77,18 @@ func fromEnv(r *http.Request) (*url.URL, error) {
 
 var login = regexp.MustCompile(`://[^/\s]*@`)
 
-// Redact takes user names and passwords out of addresses in a message.
-func Redact(s string) string { return login.ReplaceAllString(s, "://…@") }
+// Redact takes user names and passwords out of addresses in a message, and the
+// password of the proxy wherever it is.
+func Redact(s string) string {
+	s = login.ReplaceAllString(s, "://…@")
+	if u := proxy.Load(); u != nil {
+		if word, _ := u.User.Password(); word != "" {
+			_, coded, _ := strings.Cut(u.User.String(), ":")
+			s = strings.NewReplacer(coded, "…", word, "…").Replace(s)
+		}
+	}
+	return s
+}
 
 // Env is the environment for other programs. The proxy goes in here and not on
 // the command line, which everyone on the machine can read. Programs that stay

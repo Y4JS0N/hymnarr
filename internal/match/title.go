@@ -102,6 +102,7 @@ func IsNoise(s string) bool { return noise.MatchString(s) }
 
 // parsed is a title split into the song's name and what makes it a version.
 type parsed struct {
+	called   string   // the name as it was written
 	name     string   // folded name without features, noise and version notes
 	full     string   // folded whole title without features and noise
 	versions []string // sorted kinds
@@ -144,7 +145,7 @@ func parse(title string, artists []string) *parsed {
 	if Fold(name) == "" {
 		name = title
 	}
-	p := &parsed{}
+	p := &parsed{called: name}
 	for _, w := range strings.Fields(name) {
 		if w == "\x00" {
 			p.ends = append(p.ends, len(p.name))

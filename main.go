@@ -43,12 +43,25 @@ func main() {
 	if p.target == "" || p.token == "" {
 		log.Fatal("this program is started by HolyArrs, as a plugin")
 	}
-	if p.desk != "" {
-		if err := desk.SaveSettings(p.desk, settings(os.LookupEnv)); err != nil {
+	p.settings = settings(os.LookupEnv)
+	go func() {
+		for err := p.save(); err != nil; err = p.save() {
 			log.Printf("the helper did not get the settings: %v", err)
+			if !sleep(ctx, time.Minute) {
+				return
+			}
 		}
-	}
+	}()
 	p.serve(ctx)
+}
+
+// save hands the settings to the helper. While that fails, the helper may go out
+// without the proxy the owner set, so the page says so and tries again.
+func (p *plugin) save() error {
+	if p.desk == "" {
+		return nil
+	}
+	return desk.SaveSettings(p.desk, p.settings)
 }
 
 // settings reads what the owner set. HolyArrs starts the plugin again after
@@ -74,6 +87,7 @@ func settings(env func(string) (string, bool)) desk.Settings {
 type plugin struct {
 	target, token string
 	desk          string // folder shared with the helper; empty until the owner picks it
+	settings      desk.Settings
 	http          *http.Client
 }
 
@@ -217,6 +231,10 @@ func (p *plugin) status(seen string) []byte {
 	if p.desk == "" {
 		return script("page.trouble", errNoFolder.Error())
 	}
+	if err := p.save(); err != nil {
+		log.Printf("the helper did not get the settings: %v", err)
+		return script("page.trouble", "unsaved")
+	}
 	s, err := desk.Read(p.desk)
 	if err != nil {
 		log.Printf("cannot read the status: %v", err)
@@ -227,8 +245,9 @@ func (p *plugin) status(seen string) []byte {
 	}
 	return script("page.show", struct {
 		desk.Status
-		Now time.Time `json:"now"` // the browser's clock may be wrong
-	}{s, time.Now()})
+		Now  time.Time `json:"now"`  // the browser's clock may be wrong
+		Ours int       `json:"ours"` // what the helper's Talk should be
+	}{s, time.Now(), desk.Talk})
 }
 
 func (p *plugin) note(text string) []byte {

@@ -32,7 +32,7 @@ tags = names if names_only else {
     "R128_TRACK_GAIN": round(job["gain"] * 256),
     "SOURCE": job["source"],
 }
-# Players split words at "$", so "soho bani" would never find "$OHO BANI"
+# Players split words at "$", so "asap" would never find "A$AP"
 if "$" in tags["ARTIST"] + tags["ALBUMARTIST"]:
     tags["ARTISTSORT"] = tags["ARTIST"].replace("$", "S")
     tags["ALBUMARTISTSORT"] = tags["ALBUMARTIST"].replace("$", "S")

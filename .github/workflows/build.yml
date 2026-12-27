@@ -1,7 +1,8 @@
 name: Build
 # Tag 1.2.3 publishes :1.2.3, and :latest if no newer version exists. A test
 # version such as 1.3.0-beta is never :latest. Main publishes :edge. Every Monday
-# the newest version is built again, because yt-dlp has to keep up with YouTube.
+# :latest is built again from the newest version, because yt-dlp has to keep up
+# with YouTube; :1.2.3 stays as it was.
 on:
   push:
     branches: [main]
@@ -26,19 +27,16 @@ jobs:
         name: Choose what to build
         run: |
           newest=$(git tag --sort=-v:refname | grep -Ex '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
-          version=
+          version= tags=edge
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
-            push:refs/tags/*) version=${GITHUB_REF#refs/tags/} ;;
+            push:refs/tags/*)
+              version=${GITHUB_REF#refs/tags/} tags=$version
+              if [ "$version" = "$newest" ]; then tags="$tags latest"; fi ;;
             schedule:*|workflow_dispatch:*)
               version=$newest
-              [ -n "$version" ] || git checkout -q origin/main ;;
+              if [ -n "$version" ]; then tags=latest; else git checkout -q origin/main; fi ;;
           esac
-          tags=edge
-          if [ -n "$version" ]; then
-            git checkout -q "refs/tags/$version"
-            tags=$version
-            if [ "$version" = "$newest" ]; then tags="$tags latest"; fi
-          fi
+          if [ -n "$version" ]; then git checkout -q "refs/tags/$version"; fi
           echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

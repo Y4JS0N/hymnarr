@@ -27,7 +27,7 @@ const (
 	recent  = 10 * time.Minute // what was read this short ago is not read again for a note
 	rest    = time.Hour        // how long YouTube is left alone after it refused
 	tryNext = 3 * time.Hour    // the next run after a refusal
-	mend    = 10 * time.Minute // the next run after something went wrong
+	mend    = 10 * time.Minute // the next try after something went wrong, longer each time for a run
 	answers = 1000             // kept for the page, which may leave many notes during one download
 )
 
@@ -45,6 +45,8 @@ type server struct {
 	force   bool     // a person asked for a full run
 	scanned time.Time
 	refused time.Time
+	broken  int           // how many runs in a row went wrong
+	missed  time.Time     // when the playlist files could last not be written
 	pause   time.Duration // between two downloads
 	got     time.Time     // when the last download began
 	start   desk.Settings // from the command line, used until the plugin saves its own
@@ -85,7 +87,8 @@ func serve(ctx context.Context, args []string, known upload.Artists) error {
 	v.Join(sources)
 	v.start = desk.Settings{Limit: v.limit, Hours: int(v.every.Hours())}
 	v.Between = func(doing string) bool { return v.between(ctx, doing) }
-	v.status.Spotify = os.Getenv("SPOTIFY_CLIENT_ID") != ""
+	v.status.Talk = desk.Talk
+	v.status.Spotify = os.Getenv("SPOTIFY_CLIENT_ID") != "" && os.Getenv("SPOTIFY_CLIENT_SECRET") != ""
 	v.status.Answers = map[string]string{}
 	if v.rested(ctx) {
 		v.wait(ctx)
@@ -106,6 +109,7 @@ type last struct {
 	Refused time.Time       `json:"refused,omitzero"`
 	Error   string          `json:"error,omitempty"`
 	Counts  playlist.Counts `json:"counts"`
+	Missed  time.Time       `json:"missed,omitzero"`
 }
 
 func (v *server) lastFile() string { return filepath.Join(v.state, "last-run.json") }
@@ -113,7 +117,7 @@ func (v *server) lastFile() string { return filepath.Join(v.state, "last-run.jso
 // note remembers the run for the next start. A zero next means that start
 // should run at once.
 func (v *server) note(next time.Time) {
-	l := last{v.status.Last, next, v.refused, v.status.Error, v.status.Counts}
+	l := last{v.status.Last, next, v.refused, v.status.Error, v.status.Counts, v.missed}
 	if err := library.Save(v.lastFile(), l); err != nil {
 		say("cannot remember this run: %v", err)
 	}
@@ -125,7 +129,7 @@ func (v *server) note(next time.Time) {
 func (v *server) rested(ctx context.Context) bool {
 	var l last
 	b, err := os.ReadFile(v.lastFile())
-	if now := time.Now(); err != nil || json.Unmarshal(b, &l) != nil || l.Last.After(now) || l.Refused.After(now) {
+	if now := time.Now(); err != nil || json.Unmarshal(b, &l) != nil || l.Last.After(now) || l.Refused.After(now) || l.Missed.After(now) {
 		return false
 	}
 	v.refused = l.Refused
@@ -137,7 +141,7 @@ func (v *server) rested(ctx context.Context) bool {
 		return false
 	}
 	v.status.Last, v.status.Next, v.status.Counts, v.status.Refused = l.Last, l.Next, l.Counts, !l.Refused.IsZero()
-	v.status.Error = l.Error
+	v.status.Error, v.missed = l.Error, l.Missed
 	v.status.Running, v.status.Doing = true, "scan"
 	v.publish()
 	if err := v.scan(ctx, v.Syncer, v.known); err != nil {
@@ -195,14 +199,18 @@ func (v *server) settings() bool {
 		err = v.remember(found)
 	}
 	if err == nil && !found {
-		s = v.start
+		if s = v.start; len(v.State.Active()) > 0 { // links from the command line
+			err = errNotYet
+		}
 	}
 	if err == nil {
 		err = route.Use(s.Proxy)
 	}
 	if err != nil {
-		changed := v.bad == nil
-		v.bad = err
+		changed := v.bad == nil || v.bad.Error() != err.Error()
+		if v.bad = err; changed {
+			say("%v", err)
+		}
 		return changed
 	}
 	changed := v.bad != nil || v.status.Proxy != (s.Proxy != "") || s != v.now
@@ -215,6 +223,10 @@ func (v *server) settings() bool {
 const settingsNote = "settings-saved"
 
 var errNoSettings = errors.New("the settings the plugin saved are gone from the shared folder, and maybe a proxy with them; turn the plugin off and on again to save them")
+
+// errNotYet comes before the first settings: a direct connection is a choice of
+// the owner, not a guess of the helper.
+var errNotYet = errors.New("the plugin has not saved its settings yet; install Hymnarr in HolyArrs and choose the shared folder there")
 
 // remember notes in the state folder that the plugin has saved settings. If
 // they vanish later, going on without them could mean going on without the
@@ -282,9 +294,21 @@ func (v *server) run(ctx context.Context) {
 	case err != nil:
 		say("%v", err)
 		v.status.Error = err.Error()
-		next, soon = min(next, mend), true
+		soon = true
 	default:
 		v.refused = time.Time{}
+	}
+	if soon {
+		// Each run may download as much as is allowed, so it must not go on
+		// every few minutes.
+		next = min(v.every, tryNext, mend<<min(v.broken, 8))
+		v.broken++
+	} else {
+		v.broken = 0
+	}
+	v.missed = time.Time{}
+	if !soon {
+		v.list()
 	}
 	if err == nil || counts.Songs > 0 {
 		v.status.Counts = counts
@@ -306,9 +330,29 @@ func (v *server) sync(ctx context.Context, force bool) (playlist.Counts, error) 
 		}
 		v.scanned = time.Now()
 	}
-	counts, err := v.Run(ctx, v.State.Active())
-	return counts, errors.Join(err, v.playlists())
+	return v.Run(ctx, v.State.Active())
 }
+
+// list writes the playlist files. When that fails it is tried again soon, but
+// alone: another run would download more songs.
+func (v *server) list() {
+	err := v.playlists()
+	switch {
+	case err != nil:
+		v.missed = time.Now()
+		if text := noList + err.Error(); v.status.Error == "" || strings.HasPrefix(v.status.Error, noList) && v.status.Error != text {
+			v.status.Error = text
+			say("%s", text)
+		}
+	case !v.missed.IsZero():
+		v.missed = time.Time{}
+		if strings.HasPrefix(v.status.Error, noList) {
+			v.status.Error = ""
+		}
+	}
+}
+
+const noList = "the playlists cannot be written: "
 
 func (v *server) playlists() error {
 	if v.out == "" || v.dry {
@@ -335,6 +379,14 @@ func (v *server) wait(ctx context.Context) {
 		if v.now.Proxy != proxy || bad != (v.bad != nil) {
 			// Another way to the internet is worth another try.
 			v.refused, v.again = time.Time{}, true
+		}
+		if changed && v.bad != nil {
+			v.status.Error = v.bad.Error()
+		}
+		if !v.missed.IsZero() && v.bad == nil && v.Library != nil && time.Since(v.missed) > mend {
+			v.list()
+			v.note(v.status.Next)
+			changed = true
 		}
 		if v.notes(ctx) || changed || time.Since(v.status.Alive) > beat {
 			v.publish()

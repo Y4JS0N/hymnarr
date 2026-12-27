@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,6 +44,24 @@ func TestStatus(t *testing.T) {
 	}
 	if _, b := (&plugin{}).file("status/0.1.js"); string(b) != `page.trouble("no folder");` {
 		t.Errorf("got %s", b)
+	}
+}
+
+// The helper must not go on without a proxy it was never told of, unnoticed.
+func TestUnsavedSettings(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "desk")
+	p := &plugin{desk: folder, settings: desk.Settings{Proxy: "http://vpn:8888"}}
+	if _, b := p.file("status/0.1.js"); string(b) != `page.trouble("unsaved");` {
+		t.Errorf("got %s", b)
+	}
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, b := p.file("status/0.2.js"); !strings.HasPrefix(string(b), "page.show(") {
+		t.Errorf("got %s", b)
+	}
+	if s, found, err := desk.ReadSettings(folder); err != nil || !found || s.Proxy != "http://vpn:8888" {
+		t.Errorf("%v %v", found, err)
 	}
 }
 

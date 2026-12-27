@@ -78,6 +78,20 @@ func (s *Syncer) Write(dir, up string) error {
 		return shelf.ErrAway
 	}
 	taken := map[string]bool{}
+	took := func(name string) error {
+		if name = strings.ToLower(name); !s.TakeOver || s.State.Taken[name] {
+			return nil
+		}
+		if s.State.Taken == nil {
+			s.State.Taken = map[string]bool{}
+		}
+		s.State.Taken[name] = true
+		err := s.Save()
+		if err != nil {
+			delete(s.State.Taken, name)
+		}
+		return err
+	}
 	for _, l := range s.State.Lists {
 		if l.Kind != "playlist" || len(l.Songs) == 0 {
 			continue
@@ -99,8 +113,11 @@ func (s *Syncer) Write(dir, up string) error {
 		case err != nil:
 			return err
 		case string(old) == text:
+			if err := took(name); err != nil {
+				return err
+			}
 			continue
-		case s.TakeOver, strings.HasPrefix(string(old), header+mark):
+		case s.TakeOver && !s.State.Taken[strings.ToLower(name)], strings.HasPrefix(string(old), header+mark):
 		case !s.State.Marked && l.wrote(string(old), up):
 		default:
 			s.Say("%s was not written by this program, so it stays as it is", path)
@@ -111,6 +128,9 @@ func (s *Syncer) Write(dir, up string) error {
 			return err
 		}
 		if err := library.Replace(path, []byte(text)); err != nil {
+			return err
+		}
+		if err := took(name); err != nil {
 			return err
 		}
 	}

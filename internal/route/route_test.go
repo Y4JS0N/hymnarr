@@ -79,3 +79,15 @@ func TestEnvironment(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestRedact(t *testing.T) {
+	defer Use("")
+	if err := Use("http://me:p%2Fw%20d@proxy.example:1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"http://me:p%2Fw%20d@proxy.example:1 failed", "login me:p/w d refused", "login me:p%2Fw%20d refused"} {
+		if got := Redact(s); strings.Contains(got, "p/w d") || strings.Contains(got, "p%2Fw") {
+			t.Error(got)
+		}
+	}
+}

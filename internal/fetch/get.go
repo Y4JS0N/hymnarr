@@ -147,7 +147,7 @@ func (g *Getter) Rename(ctx context.Context, file string, t spotify.Track) error
 
 // ytdlp are the arguments for downloading one link into the folder.
 func ytdlp(work, link string) []string {
-	return []string{"--ignore-config", "--no-playlist", "--no-progress", "--quiet", "--no-warnings", "--socket-timeout", "30",
+	return []string{"--ignore-config", "--ies", upload.Sites, "--no-playlist", "--no-progress", "--quiet", "--no-warnings", "--socket-timeout", "30",
 		// ffmpeg ignores some kinds of proxy, so it must not load anything
 		// itself. Streams in odd formats are handed to it all the same, and
 		// then it may open files only.
@@ -167,6 +167,9 @@ func (g *Getter) finish(ctx context.Context, r Report, dir, id, link string, des
 		return r, err
 	}
 	defer done()
+	if err := upload.Stays(ctx, g.HTTP, link); err != nil {
+		return r, fmt.Errorf("download: %w", err)
+	}
 	if _, err := run(ctx, "yt-dlp", ytdlp(work, link)...); err != nil {
 		return r, fmt.Errorf("download: %w", upload.Reason(err.Error()))
 	}
@@ -223,11 +226,20 @@ func (g *Getter) finish(ctx context.Context, r Report, dir, id, link string, des
 	return r, nil
 }
 
+// pictures says whether the address is where Spotify, YouTube, SoundCloud or
+// Bandcamp keep their covers. An upload must not name another one, which could
+// be a device in the owner's network.
+func pictures(u *url.URL) bool {
+	host := strings.ToLower(u.Host)
+	return slices.ContainsFunc([]string{"scdn.co", "spotifycdn.com", "ytimg.com", "ggpht.com", "googleusercontent.com", "sndcdn.com", "bcbits.com"},
+		func(site string) bool { return strings.HasSuffix(host, "."+site) })
+}
+
 // cover saves a picture as a square JPEG. Video pictures are wide: the middle
 // is the album art on releases, and the subject on most others.
 func (g *Getter) cover(ctx context.Context, from, to string) error {
-	if !strings.HasPrefix(from, "https://") {
-		return errors.New("its address is not a safe one")
+	if u, err := url.Parse(from); err != nil || u.Scheme != "https" || !pictures(u) {
+		return errors.New("its address is not a known one")
 	}
 	raw := to + ".raw"
 	if err := g.save(ctx, from, raw); err != nil {
@@ -326,7 +338,7 @@ func (g *Getter) open(ctx context.Context, address string) (*http.Response, erro
 	req.Header.Set("User-Agent", "hymnarr (https://github.com/Y4JS0N/hymnarr)")
 	c := *g.HTTP
 	c.CheckRedirect = func(r *http.Request, via []*http.Request) error {
-		if r.URL.Scheme != via[0].URL.Scheme || len(via) > 5 {
+		if r.URL.Scheme != via[0].URL.Scheme || r.URL.Host != via[0].URL.Host && !pictures(r.URL) || len(via) > 5 {
 			return errors.New("sent elsewhere")
 		}
 		return nil

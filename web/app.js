@@ -44,7 +44,10 @@ const page = {
     expire();
   },
   trouble(t) { silent = 0; trouble = t; draw(); },
-  left(n) { if (n.error) finish(n.id, n.error); },
+  left(n) {
+    if (n.error) finish(n.id, n.error);
+    else if (waiting.has(n.id)) waiting.get(n.id).left = true;
+  },
 };
 globalThis.page = page;
 
@@ -80,7 +83,9 @@ async function send(ask, then = {}) {
   waiting.set(id, { since: Date.now(), song: ask.song || ask.link, ...then });
   if (!then.at) toast(W.sending);
   draw();
-  if (!await load(`note/${encode(JSON.stringify({ id, ...ask }))}.js`)) finish(id, W.lost);
+  await load(`note/${encode(JSON.stringify({ id, ...ask }))}.js`);
+  // Without the plugin's word another page came in its place, such as a login.
+  if (waiting.has(id) && !waiting.get(id).left) finish(id, W.lost);
 }
 
 function finish(id, error) {
@@ -160,13 +165,16 @@ function head() {
   let text = W.loading, alarm = '';
   if (trouble === 'no folder') [text, alarm] = ['', W.noFolder];
   else if (trouble === 'silent') [text, alarm] = ['', W.silent];
+  else if (trouble === 'unsaved') [text, alarm] = ['', W.unsaved];
   else if (trouble) [text, alarm] = ['', W.unreadable];
   else if (s && !s.version) text = W.notYetSetUp;
   else if (s && !alive()) [text, alarm] = ['', W.noHelper];
   else if (s) {
     text = s.running ? doing(s.doing) : s.last ? W.idle(ago(s.last), ago(s.next)) : W.never;
-    if (s.refused) alarm = W.refused;
-    else if (s.error) alarm = W.errors[s.error] || W.trouble(s.error);
+    if (s.error) alarm = W.errors[s.error] || W.trouble(s.error);
+    else if (s.refused) alarm = W.refused;
+    else if ((s.talk || 0) < s.ours) alarm = W.oldHelper;
+    else if (s.talk > s.ours) alarm = W.oldPlugin;
     else if (!s.spotify) alarm = W.noSpotify;
     if (s.proxy && !s.running) text += ` ${W.proxy}`;
   }
