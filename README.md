@@ -89,6 +89,10 @@ Written with Claude.
 
 The plugin calls none. The helper calls Spotify, YouTube and YouTube Music, LRCLIB for lyrics and Deezer for genres, and SoundCloud or Bandcamp when a link is from there. Covers come from the site the song is from.
 
+## Use it lawfully
+
+Hymnarr is for private use, and only for music you are allowed to copy. What is allowed depends on where you live, and the terms of the sites count too: YouTube's do not allow downloads. You are responsible for what you download. Hymnarr holds no music, and it is not connected to or approved by Spotify, YouTube, SoundCloud, Bandcamp or any other site it uses.
+
 ## Licence
 
 Copyright © 2026 Y4JS0N. [AGPL-3.0-only](LICENSE). The helper's image also holds other programs with [licences of their own](helper/NOTICE.md).
