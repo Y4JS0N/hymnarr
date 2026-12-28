@@ -55,7 +55,7 @@ Is your music folder still empty? Then add `-new-library` to the end of `command
 
 **Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account. A Bandcamp page that leads to the artist's own website is not followed.
 
-**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.5` stays as it was. If downloads start to fail, update first.
+**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.6` stays as it was. If downloads start to fail, update first.
 
 **Something wrong?** `docker compose logs hymnarr-helper` says what.
 
