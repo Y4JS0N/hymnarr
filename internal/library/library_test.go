@@ -326,7 +326,7 @@ func TestOnAlbumOfAnotherEdition(t *testing.T) {
 		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: seconds}, Place: n}
 	}
 	lists := []match.Placed{place("Morning", 1, 180), place("Candle", 2, 190), place("Velvet", 5, 240)}
-	for _, c := range [][2]string{{"Swan Lake", "Ocean"}, {"Good Times", "Good Night"}, {"Love Song", "Love Story"}, {"Outro", "Intro"}} {
+	for _, c := range [][2]string{{"Swan Lake", "Ocean"}, {"Good Times", "Good Night"}, {"Love Song", "Love Story"}, {"Outro", "Intro"}, {"Falling", "Calling"}, {"Morning Light", "Morning Night"}} {
 		want, other := c[0], c[1]
 		var files []File
 		for i, n := range []string{"Morning", "Candle", other, "Thunder", "Velvet"} {
@@ -351,12 +351,14 @@ func TestOnAlbumOfAnotherEdition(t *testing.T) {
 	}
 	agrees := func() []match.Placed { return append(lists[:3:3], place("Thunder", 4, 230)) }
 	// Two codes that differ say that these are two songs.
-	coded := slices.Clone(files)
-	coded[2].Title, coded[2].ISRC = "Love Story", "B"
-	love := place("Love Song", 3, 210)
-	love.ISRC = "A"
-	if at, ok := New(coded).OnAlbum("Rivers", "Band", 1, love, lists, agrees); ok {
-		t.Errorf("%q counts as Love Song", at)
+	for _, c := range [][2]string{{"Love Song", "Love Story"}, {"Falling", "Calling"}} {
+		coded := slices.Clone(files)
+		coded[2].Title, coded[2].ISRC = c[1], "B"
+		want := place(c[0], 3, 210)
+		want.ISRC = "A"
+		if _, ok := New(coded).OnAlbum("Rivers", "Band", 1, want, lists, agrees); ok {
+			t.Errorf("%s counts as %s", c[1], c[0])
+		}
 	}
 	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, agrees); !ok || at != "Schwanensee" {
 		t.Errorf("found %q", at)

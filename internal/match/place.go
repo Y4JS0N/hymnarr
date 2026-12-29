@@ -17,8 +17,8 @@ type Placed struct {
 // this song's place with its length is this song. Songs of beside may be
 // missing from have, as a library need not hold the whole album. Whole returns
 // all other songs of the disc, or nothing, and may be nil. It is asked only when
-// the name in the place is not nearly the same: that may be a song of the album
-// which beside lacks, in the place it has on another edition.
+// no name fits and the place has to decide, as another edition may have a song
+// there that beside lacks.
 func InPlace(want Placed, beside []Placed, have []Prepared, places []int, whole func() []Placed) int {
 	i, named := inPlace(want, beside, have, places, false)
 	if i < 0 || named {
@@ -31,7 +31,7 @@ func InPlace(want Placed, beside []Placed, have []Prepared, places []int, whole 
 	return i
 }
 
-// inPlace also says whether the name speaks for the song. With full set, beside
+// inPlace also says whether it is the name that fits. With full set, beside
 // is the whole disc, of which have may hold a small part.
 func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full bool) (i int, named bool) {
 	// On a second disc, or behind a bonus song, all numbers are off by the same.
@@ -89,10 +89,10 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 	}
 	// Two editions may have different songs in one place. A name with nothing in
 	// common, as in another alphabet, needs most of the album to agree. Two codes
-	// that differ speak against any name that is not nearly the same.
+	// that differ speak against any name.
 	codes := len(w.codes) > 0 && len(have[i].codes) > 0
-	if !ok || alike < 0.85 && codes || alike < 0.5 && (against > 0 || agree*2 < len(have)) {
+	if !ok || codes || alike < 0.5 && (against > 0 || agree*2 < len(have)) {
 		return -1, false
 	}
-	return i, alike >= 0.85 // "Good Night" may stand where "Good Times" should
+	return i, false // "Falling" and "Calling" may be two songs of one album
 }
