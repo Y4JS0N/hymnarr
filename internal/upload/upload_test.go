@@ -30,6 +30,13 @@ func TestName(t *testing.T) {
 		{"Santigold - Disparate Youth (Sam SIlver Remix) [House]", "SAMOGON RECORDS", "Santigold", "Disparate Youth (Sam SIlver Remix)", true},
 		{"Jule X, Astro Burger & ANRU - Wieso kompliziert? (prod. Mondetto)", "Vokuhila Mafia", "Jule X; Astro Burger; ANRU", "Wieso kompliziert?", false},
 		{"Simon & Garfunkel - Mrs. Robinson (Someone Remix)", "x", "Simon & Garfunkel", "Mrs. Robinson (Someone Remix)", true},
+		// In other languages.
+		{"Tate McRae - Greedy (Video Oficial)", "Tate McRae", "Tate McRae", "Greedy", true},
+		{"Alizée - Gourmandises [Clip Officiel]", "Alizée Officiel", "Alizée", "Gourmandises", true},
+		{"Alizée - Gourmandises (En Direct) (Vidéo Officielle)", "Alizée", "Alizée", "Gourmandises (En Direct)", true},
+		{"Alizée - Gourmandises (Kiko Remix Vídeo Oficial)", "x", "Alizée", "Gourmandises (Kiko Remix)", true},
+		{"Alizée - Gourmandises | Ao Vivo | Letra", "x", "Alizée", "Gourmandises (Ao Vivo)", true},
+		{"Gourmandises (Remix de Kiko)", "x", "Kiko", "Gourmandises (Remix de Kiko)", false},
 		// No artist in the title: never sure.
 		{"Black Beatles (Leo Walt Remix) | TikTok Viral Remix 2025", "NALYRO", "Leo Walt", "Black Beatles (Leo Walt Remix)", false},
 		{"Just Dance (Club Remix) @neverbadagain", "neverbadagain", "neverbadagain", "Just Dance (Club Remix)", false},

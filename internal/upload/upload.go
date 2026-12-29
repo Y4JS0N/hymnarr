@@ -40,14 +40,16 @@ var (
 	handle    = regexp.MustCompile(`(^|\s)[@#][\p{L}\p{N}_.]+`)
 	separator = regexp.MustCompile(`\s+[-–—]\s+|\s*[–—]\s*`)
 	bar       = regexp.MustCompile(`\s+[|｜]+\s+`)
-	junk      = regexp.MustCompile(`(?i)\b(tiktok|viral|trending|full album|free download|out now|official (music )?video|official audio)\b`)
+	junk      = regexp.MustCompile(`(?i)\b(tiktok|viral|trending|full album|free download|out now|official (music )?video|official audio|estreno|lancamento|ya disponible|ja disponivel|descarga gratis|download gratuito)\b`)
 	extra     = regexp.MustCompile(`(?i)^\s*(prod\b.*|full version|house|techno|hardstyle|edm|dnb|deep house|.*\b(records|music|recordings))\s*$`)
-	ending    = regexp.MustCompile(`(?i)(\b(remix|edit|bootleg|mashup|flip))\s+(official\s+)?(audio|video|visuali[sz]er|lyrics)$`)
+	ending    = regexp.MustCompile(`(?i)(\b(remix|edit|bootleg|mashup|flip))\s+(official\s+)?([aá]udio|v[ií]deo|visuali[sz]er|lyrics|clip)(\s+(oficial|officiel(le)?|ufficiale))?$`)
 	guest     = regexp.MustCompile(`(?i)\s+(feat\.?|ft\.?|featuring)\s+`)
 	remixer   = regexp.MustCompile(`(?i)[\(\[]\s*([^\(\)\[\]]+?)\s+(remix|rmx|bootleg|mashup|flip|rework|edit)\b[^\(\)\[\]]*[\)\]]`)
-	generic   = regexp.MustCompile(`(?i)^(club|radio|official|extended|unreleased|original|vip|dj|techno|house|hardstyle)$`)
-	channel   = regexp.MustCompile(`(?i)(\s+-\s+topic|\s*vevo|\s+official|\s*official)$`)
-	joined    = regexp.MustCompile(`\s*[,&]\s*|\s+x\s+`)
+	// remixed is the other order, "Remix de Someone".
+	remixed = regexp.MustCompile(`(?i)[\(\[]\s*(remix|remezcla|bootleg|mashup|flip|rework|edit)\s+(de|di|do|da|by|por|par|von)\s+([^\(\)\[\]]+?)\s*[\)\]]`)
+	generic = regexp.MustCompile(`(?i)^(club|radio|official|extended|unreleased|original|vip|dj|techno|house|hardstyle)$`)
+	channel = regexp.MustCompile(`(?i)(\s+-\s+topic|\s*vevo|\s+official|\s*official|\s+(canal\s+)?(oficial|officiel|ufficiale|offiziell))$`)
+	joined  = regexp.MustCompile(`\s*[,&]\s*|\s+x\s+`)
 )
 
 // Channel strips what YouTube and labels add to an artist's channel name.
@@ -70,7 +72,7 @@ func Name(title, uploader string, known Artists) Guess {
 		g := Guess{Title: tidy(right), Artists: names(left, known), Sure: l > 0}
 		// "Artist - Song (Someone Remix)" on Someone's own channel reads the
 		// usual way round.
-		if m := remixer.FindStringSubmatch(right); m != nil && l == r {
+		if remixBy(right) != "" && l == r {
 			g.Sure = true
 		}
 		if !g.Sure {
@@ -79,11 +81,22 @@ func Name(title, uploader string, known Artists) Guess {
 		return g
 	}
 	g := Guess{Title: tidy(title), Artists: []string{spelling(up, known)}, Why: "the title does not name an artist"}
-	if m := remixer.FindStringSubmatch(title); m != nil && !generic.MatchString(m[1]) {
-		g.Artists = []string{spelling(m[1], known)}
+	if by := remixBy(title); by != "" && !generic.MatchString(by) {
+		g.Artists = []string{spelling(by, known)}
 		g.Why = "the title names only who remixed it"
 	}
 	return g
+}
+
+// remixBy is what a bracket names in front of "Remix" or behind "Remix by".
+func remixBy(title string) string {
+	if m := remixer.FindStringSubmatch(title); m != nil {
+		return m[1]
+	}
+	if m := remixed.FindStringSubmatch(title); m != nil {
+		return m[3]
+	}
+	return ""
 }
 
 // artistSign is how much says that text is an artist: 2 for the uploader's
@@ -118,13 +131,13 @@ func clean(title string) string {
 	segments := bar.Split(title, -1)
 	title = segments[0]
 	for _, s := range segments[1:] {
-		if match.IsVersion(s) && !junk.MatchString(s) {
+		if match.IsVersion(s) && !junk.MatchString(match.English(s)) {
 			title += " (" + strings.TrimSpace(s) + ")"
 		}
 	}
 	title = bracket.ReplaceAllStringFunc(title, func(m string) string {
 		in := strings.TrimSpace(strings.Trim(strings.TrimSpace(m), "()[]"))
-		if in == "" || match.IsNoise(in) || !match.IsVersion(in) && (extra.MatchString(in) || junk.MatchString(in)) {
+		if in == "" || match.IsNoise(in) || !match.IsVersion(in) && (extra.MatchString(in) || junk.MatchString(match.English(in))) {
 			return ""
 		}
 		if m[len(m)-1] == ']' && extra.MatchString(in) {

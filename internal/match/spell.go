@@ -44,7 +44,7 @@ var (
 	ooh     = regexp.MustCompile(`^o+h+$`)
 	article = regexp.MustCompile(`^(the|an?|der|die|das)$`)
 	// about are words that tell of the video when they stand at the end.
-	about = regexp.MustCompile(`^(official|unofficial|music|video|audio|visuali[sz]er|lyrics?|hd|hq|4k)$`)
+	about = regexp.MustCompile(`^(official|unofficial|oficial|officiel(le)?|ufficiale|offizielles|videoclipe?|musikvideo|music|video|audio|visuali[sz]er|lyrics?|hd|hq|4k)$`)
 )
 
 // spellings are the words that are often written in another way.
