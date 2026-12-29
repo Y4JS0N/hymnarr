@@ -44,6 +44,7 @@ func TestARecordingIsFoundAgainAfterAMove(t *testing.T) {
 	}
 	at("Band/Eins.mp3", "rec", "")
 	n := l.brainz(brainz.Recording{ID: "rec", Codes: []string{"AABBB2600001"}}, nil)
+	l.site.songs[0].ISRC = "AABBB2600001"
 	l.run(t, nil)
 	for _, f := range [][3]string{{"Band/Album/01 Eins.mp3", "rec", ""}, {"Band/Album/01 Eins.flac", "", "AABBB2600001"}} {
 		at(f[0], f[1], f[2])
@@ -54,6 +55,47 @@ func TestARecordingIsFoundAgainAfterAMove(t *testing.T) {
 	l.Library = library.New(nil) // now someone removed it
 	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 || *n != 1 {
 		t.Errorf("asked for %q: %+v, %d questions", asked, c, *n)
+	}
+}
+
+// Some codes belong to two recordings.
+func TestASharedCodeIsConfirmed(t *testing.T) {
+	const own, other = "AABBB2600001", "AABBB2600002"
+	for _, c := range []struct {
+		what string
+		says brainz.Recording // about the other code
+		err  error
+		want string
+	}{
+		{"only this recording has it", brainz.Recording{ID: "one"}, nil, ""},
+		{"two recordings have it", brainz.Recording{}, nil, "a"},
+		{"no answer", brainz.Recording{}, brainz.ErrAway, "a"},
+	} {
+		for _, thrown := range []bool{false, true} {
+			x := song("a", "Calling")
+			x.ISRC = own
+			l := newLab(t, x)
+			f := file("Band/Falling.mp3", "Falling")
+			f.ISRC = other
+			if lib := library.New([]library.File{f}); thrown {
+				l.Removed = lib
+			} else {
+				l.Library = lib
+			}
+			l.Recording = func(want match.Song) (brainz.Recording, error) {
+				if want.ISRC == own {
+					return brainz.Recording{ID: "one", Codes: []string{own, other}}, nil
+				}
+				return c.says, c.err
+			}
+			if asked, _ := l.run(t, nil); asked != c.want {
+				t.Errorf("%s, thrown out %v: asked for %q", c.what, thrown, asked)
+			}
+			known := l.State.Lists[0].Songs[0].Known
+			if known == nil || len(known.Codes) != map[string]int{"": 2, "a": 1}[c.want] {
+				t.Errorf("%s: %+v", c.what, known)
+			}
+		}
 	}
 }
 

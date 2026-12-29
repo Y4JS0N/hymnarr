@@ -20,6 +20,8 @@ func TestRecorded(t *testing.T) {
 		{"the id", func(f *File) {}, true},
 		{"another code", func(f *File) { f.Recording, f.ISRC = "", "aabbb2600002" }, true},
 		{"one of its codes", func(f *File) { f.Recording, f.ISRC = "", "XXYYY2600009;AABBB2600002" }, true},
+		{"another code but another recording", func(f *File) { f.Recording, f.ISRC = "two", "AABBB2600002" }, false},
+		{"another code and not quite as long", func(f *File) { f.Recording, f.ISRC, f.Seconds = "", "AABBB2600002", 288 }, false},
 		{"nothing known", func(f *File) { f.Recording = "" }, false},
 		{"another recording", func(f *File) { f.Recording = "two" }, false},
 		{"another version", func(f *File) { f.Title += " (Live)" }, false},
@@ -28,7 +30,7 @@ func TestRecorded(t *testing.T) {
 	} {
 		f := good
 		c.change(&f)
-		if _, ok := New([]File{f}).Recorded(want, "one", codes); ok != c.found {
+		if _, _, ok := New([]File{f}).Recorded(want, "one", codes); ok != c.found {
 			t.Errorf("%s: %v", c.what, ok)
 		}
 	}
@@ -36,11 +38,19 @@ func TestRecorded(t *testing.T) {
 	near := good
 	near.Path, near.Seconds = "b.mp3", 285
 	l := New([]File{good, near})
-	if at, _ := l.Recorded(want, "one", nil); at != "b.mp3" {
+	if at, _, _ := l.Recorded(want, "one", nil); at != "b.mp3" {
 		t.Error(at)
 	}
+	// The id goes before a code, even if the other file is closer.
+	coded := File{Path: "c.mp3", Title: "Falling", Artists: []string{"Band"}, Seconds: 285, ISRC: "AABBB2600002"}
+	if at, code, _ := New([]File{coded, good}).Recorded(want, "one", codes); at != "a.mp3" || code != "" {
+		t.Error(at, code)
+	}
+	if at, code, _ := New([]File{coded}).Recorded(want, "one", codes); at != "c.mp3" || code != "AABBB2600002" {
+		t.Error(at, code)
+	}
 	l.Remove("b.mp3")
-	if at, _ := l.Recorded(want, "one", nil); at != "a.mp3" {
+	if at, _, _ := l.Recorded(want, "one", nil); at != "a.mp3" {
 		t.Error(at)
 	}
 }

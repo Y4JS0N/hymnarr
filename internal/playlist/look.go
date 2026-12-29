@@ -8,9 +8,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Y4JS0N/hymnarr/internal/brainz"
+	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
 )
@@ -127,7 +129,7 @@ func (s *Syncer) look(x *Song) {
 		if path, ok = s.Library.Find(*want); !ok {
 			// The file may have moved since MusicBrainz told which one it is.
 			if r := x.Known; r != nil {
-				path, ok = s.Library.Recorded(*want, r.ID, r.Codes)
+				path, _, ok = s.Library.Recorded(*want, r.ID, r.Codes)
 			}
 			if !ok {
 				path, ok = s.onAlbum(x)
@@ -207,14 +209,29 @@ func (s *Syncer) recorded(x *Song) bool {
 	if r.ID == "" {
 		return false
 	}
-	x.Known, x.Recording = &r, r.ID // the second is for the tags of the download
-	if path, ok := s.Library.Recorded(*want, r.ID, r.Codes); ok {
+	x.Recording = r.ID // for the tags of the download
+	// Its other codes may belong to other recordings too, so MusicBrainz has to
+	// confirm the one that led to a file.
+	own := match.Prepare(*want)
+	x.Known = &brainz.Recording{ID: r.ID, Codes: []string{own.Code(r.Codes)}}
+	find := func(l *library.Library) (string, bool) {
+		path, code, ok := l.Recorded(*want, r.ID, r.Codes)
+		if ok && code != "" && !slices.Contains(x.Known.Codes, code) {
+			same, err := s.Recording(match.Song{ISRC: code, Seconds: want.Seconds})
+			if err != nil || same.ID != r.ID {
+				return "", false
+			}
+			x.Known.Codes = append(x.Known.Codes, code)
+		}
+		return path, ok
+	}
+	if path, ok := find(s.Library); ok {
 		s.Say("the library has %s as %s", x.name(), path)
 		s.here(x, path)
 		return true
 	}
 	if s.Removed != nil && !x.asked() {
-		if _, ok := s.Removed.Recorded(*want, r.ID, r.Codes); ok {
+		if _, ok := find(s.Removed); ok {
 			x.State, x.Path = Gone, ""
 			return true
 		}

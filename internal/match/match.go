@@ -330,9 +330,14 @@ func codes(s string) (out []string) {
 // Versions are the kinds of version the title names, such as "live".
 func (p *Prepared) Versions() []string { return p.title.versions }
 
-// HasCode says whether the song has one of these ISRCs.
-func (p *Prepared) HasCode(any []string) bool {
-	return slices.ContainsFunc(p.codes, func(c string) bool { return slices.Contains(any, c) })
+// Code is the first ISRC of the song that is among these, or empty.
+func (p *Prepared) Code(among []string) string {
+	for _, c := range p.codes {
+		if slices.Contains(among, c) {
+			return c
+		}
+	}
+	return ""
 }
 
 // sameCode says whether the ISRC settles it. Some remixers give the code of

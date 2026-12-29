@@ -54,7 +54,8 @@ type Song struct {
 	Left  bool            `json:"left,omitempty"` // no longer on the playlist
 	// Artist is who an upload is by, if that was looked up without downloading it.
 	Artist string `json:"artist,omitempty"`
-	// Known is what MusicBrainz said about it, to find its file again after a move.
+	// Known is the recording it is by MusicBrainz, with the codes that are surely
+	// its own, to find its file again after a move.
 	Known *brainz.Recording `json:"known,omitempty"`
 	// Beside are the other known songs of its album, for Remote.Get.
 	Beside []spotify.Track `json:"-"`
