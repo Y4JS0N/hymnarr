@@ -630,3 +630,76 @@ func TestLockedArtistFoldersDoNotStopTheOthers(t *testing.T) {
 		t.Errorf("asked for %q with a locked library", asked)
 	}
 }
+
+func TestAnotherSiteThatRefusesDoesNotStopYouTube(t *testing.T) {
+	l := newLab(t, sounds("a"), sounds("b"), song("x", "One"))
+	l.site.fail["a"] = upload.ErrRefused
+	if asked, c := l.run(t, ErrBlocked); asked != "a x" || c.Got != 1 || c.Waiting != 2 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	l = newLab(t)
+	l.site.down = upload.ErrRefused
+	if _, err := l.Run(context.Background(), []Source{{Link: "https://soundcloud.com/x/sets/y"}}); err != nil || strings.Contains(l.State.Lists[0].Error, "YouTube") {
+		t.Errorf("%v, %q", err, l.State.Lists[0].Error)
+	}
+}
+
+func TestSongsBlockedInThisCountryDoNotStopTheirSet(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f") {
+		l.site.songs = append(l.site.songs, sounds(id))
+		l.site.fail[id] = errors.New("ERROR: [soundcloud] 1: This video is not available from your location due to geo restriction")
+	}
+	l.site.songs = append(l.site.songs, sounds("x"))
+	if asked, _ := l.run(t, nil); asked != "a b c d e f x" {
+		t.Errorf("asked for %q", asked)
+	}
+}
+
+// named gives an upload its names once it is downloaded.
+type named struct {
+	*site
+	artist map[string]string
+}
+
+func (n named) Get(ctx context.Context, x *Song) (upload.Track, fetch.Report, error) {
+	x.Title = "Song " + x.ID
+	t, r, err := n.site.Get(ctx, x)
+	t.Artists, t.Sure = []string{n.artist[x.ID]}, true
+	return t, r, err
+}
+
+func TestLinkedArtistFoldersDoNotCloseASet(t *testing.T) {
+	l := newLab(t)
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	artist := map[string]string{"x": "Other"}
+	for _, id := range strings.Fields("a b c d e f") {
+		artist[id] = "Band " + id
+		l.site.songs = append(l.site.songs, sounds(id))
+		if err := os.Symlink(t.TempDir(), filepath.Join(root, artist[id])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Remote = named{l.site, artist}
+	l.site.songs = append(l.site.songs, sounds("x"))
+	if asked, c := l.run(t, nil); asked != "a b c d e f x" || c.Here != 1 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	// A set by one such artist is given up, also in the next run.
+	l = newLab(t)
+	root = l.put(t, file("Third/Third.flac", "Third"))
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "Band")); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range strings.Fields("a b c d e f g h i j") {
+		artist[id] = "Band"
+		l.site.songs = append(l.site.songs, sounds(id))
+	}
+	l.Remote = named{l.site, artist}
+	if asked, _ := l.run(t, nil); asked != "a b c d e" {
+		t.Errorf("of one artist asked for %q", asked)
+	}
+	if asked, _ := l.run(t, nil); asked != "" {
+		t.Errorf("then asked for %q", asked)
+	}
+}

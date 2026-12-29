@@ -201,7 +201,9 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 			if ctx.Err() != nil { // stopped from outside, which is not the link's fault
 				return c, ctx.Err()
 			}
-			l.Error = err.Error()
+			if l.Error = err.Error(); errors.Is(err, upload.ErrRefused) && !onYouTube(src.Link) {
+				l.Error = "the site refuses this internet address for now"
+			}
 			c.Unread++
 			refused = refused || errors.Is(err, upload.ErrRefused) && onYouTube(src.Link)
 			s.Say("%s: %v", l.name(), err)
@@ -226,9 +228,9 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 
 const youTube = "youtube.com"
 
-// locked are the errors of songs a site sells or has lost. They say nothing
+// locked are the errors of songs a site sells, has lost or keeps from a country. They say nothing
 // about whether it still answers.
-var locked = regexp.MustCompile(`DRM protected|Requested format is not available|HTTP Error 404`)
+var locked = regexp.MustCompile(`DRM protected|Requested format is not available|HTTP Error 404|geo restriction|from your location|in your country`)
 
 // site is where the song is loaded from. What has no link is looked for on YouTube.
 func (x *Song) site() string {
@@ -314,7 +316,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 	unfiled, tries := 0, 0
 	bad := map[string]int{}                      // failures in a row by site
 	stuck := map[string]int{}                    // songs by artist that could not be filed
-	shut := map[*List]int{}                      // the same by list, for uploads
+	shut := map[*List]int{}                      // the same by list, for uploads, without the first of each artist
 	others := errors.Is(stop, upload.ErrRefused) // only YouTube refuses
 	open := func(x *Song) bool {
 		return bad[x.site()] < inARow && (stop == nil || others && x.site() != youTube)
@@ -322,7 +324,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 	// loose says whether the song's folder is not known to be closed. The artist of
 	// an upload may show only once it is loaded, so its list counts as well.
 	loose := func(x *Song, l *List) bool {
-		return stuck[x.folder()] < 2 && (x.Link == "" || x.asked() || shut[l] < inARow)
+		return stuck[x.folder()] < 2 && (x.Link == "" || x.asked() || shut[l] < inARow-1)
 	}
 	file := func(x *Song, l *List) {
 		if s.Shelf == nil || s.Dry || unfiled == inARow {
@@ -333,11 +335,11 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			unfiled = 0
 			return
 		}
-		if x.Link != "" {
-			shut[l]++
-		}
 		// One folder nobody can write to must not keep all other artists out.
 		if stuck[x.folder()]++; stuck[x.folder()] > 1 {
+			if x.Link != "" {
+				shut[l]++
+			}
 			return
 		}
 		if s.Shelf.Alone(err) {
@@ -431,8 +433,10 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if errors.Is(err, upload.ErrRefused) {
-			others = stop == nil && site == youTube
+		if errors.Is(err, upload.ErrRefused) && site != youTube {
+			bad[site] = inARow
+		} else if errors.Is(err, upload.ErrRefused) {
+			others = stop == nil
 			stop = err
 		}
 	}

@@ -103,8 +103,7 @@ func Prepare(s Song) Prepared {
 		p.pieces = append(p.pieces, pieces(a)...)
 		p.makes = append(p.makes, kinds(strings.Join(channels.FindAllString(a, -1), " "))...)
 	}
-	slices.Sort(p.makes)
-	p.makes = slices.Compact(p.makes)
+	p.makes = all(p.makes, nil)
 	p.title = parse(s.Title, p.artists)
 	if Fold(p.title.called) == "" {
 		p.raw = p.title.full // a guest must not be all that is compared
@@ -153,7 +152,7 @@ func (want *Prepared) score(have *Prepared) float64 {
 		s = min(s, 0.6)
 	}
 	// "Adele Karaoke" does not say in each title that Adele is not singing.
-	if !slices.Equal(want.makes, have.makes) {
+	if !slices.Equal(want.makes, have.makes) && !slices.Equal(all(w.versions, want.makes), all(h.versions, have.makes)) {
 		s = min(s, 0.6)
 	}
 	// "Kings of Leon" are not Leon, and any album may have an "Intro". Only the
@@ -177,6 +176,13 @@ var everywhere = regexp.MustCompile(`^(intro|outro|interlude|intermission|skit|p
 // channels are the versions that whole channels make, often under the plain
 // name of the song.
 var channels = regexp.MustCompile(`(?i)\b(karaoke|instrumental|nightcore)s?\b`)
+
+// all are the kinds of both, sorted and each once.
+func all(a, b []string) []string {
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
 
 // gap is how many seconds the lengths differ, and endless if one is unknown.
 func gap(a, b *Prepared) float64 {

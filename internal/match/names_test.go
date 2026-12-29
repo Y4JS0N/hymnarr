@@ -152,3 +152,17 @@ func TestVersionChannelItself(t *testing.T) {
 		t.Errorf("%.2f", s)
 	}
 }
+
+// The title may say what the channel's name says.
+func TestVersionInTitleAndChannel(t *testing.T) {
+	for _, c := range []struct{ title, one, other string }{
+		{"Closer (Karaoke Version)", "Sing Someones", "Sing Someones Karaoke"},
+		{"Closer (Nightcore)", "Someones", "Someones Nightcore"},
+	} {
+		a := Song{Title: c.title, Artists: []string{c.one}, Seconds: 200}
+		b := Song{Title: c.title, Artists: []string{c.other}, Seconds: 200}
+		if x, y := Score(a, b), Score(b, a); x < Accept || y < Accept {
+			t.Errorf("%s: %.2f and %.2f", c.title, x, y)
+		}
+	}
+}
