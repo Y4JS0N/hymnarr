@@ -8,6 +8,16 @@ import (
 	"github.com/Y4JS0N/hymnarr/internal/match"
 )
 
+// Recording is the id MusicBrainz gave the song at path, if its tags have one.
+func (l *Library) Recording(path string) string {
+	for _, f := range slices.Backward(l.Files) {
+		if f.Path == path {
+			return f.Recording
+		}
+	}
+	return ""
+}
+
 // Recorded finds a song by what MusicBrainz says about it: the id of the
 // recording, or one of its codes. Tags can be wrong, so the version and the
 // length must fit too.

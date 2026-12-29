@@ -19,8 +19,8 @@ type Placed struct {
 // missing from have, as a library need not hold the whole album. Whole returns
 // all other songs of the album, or nothing, and may be nil. It is asked only when
 // no name fits and the place has to decide, as another edition may have a song
-// there that beside lacks.
-func InPlace(want Placed, beside []Placed, have []Prepared, places []int, whole func() []Placed) int {
+// there that beside lacks. With sorted set, have is known to be of one disc.
+func InPlace(want Placed, beside []Placed, have []Prepared, places []int, sorted bool, whole func() []Placed) int {
 	i, named := inPlace(want, beside, have, places, false)
 	if i < 0 || named {
 		return i
@@ -40,17 +40,22 @@ func InPlace(want Placed, beside []Placed, have []Prepared, places []int, whole 
 	// Files without disc numbers may be of any disc.
 	if i >= 0 && slices.ContainsFunc(others, func(p Placed) bool {
 		w := Prepare(p.Song)
-		return w.score(&have[i]) >= Accept || like(p, have[i]) && !slices.ContainsFunc(have, func(h Prepared) bool { return w.score(&h) >= Accept })
+		return w.score(&have[i]) >= Accept || !sorted && rival(want, p, have[i]) && !slices.ContainsFunc(have, func(h Prepared) bool { return w.score(&h) >= Accept })
 	}) {
 		return -1
 	}
 	return i
 }
 
-// like says whether the length allows that have is the song p. One that is not
-// known allows it.
-func like(p Placed, have Prepared) bool {
-	return p.Seconds <= 0 || have.Seconds <= 0 || math.Abs(p.Seconds-have.Seconds) <= 3
+// rival says whether the length allows that have is the song p and not the wanted
+// one. Lengths may be cut to whole seconds, so p must be off by a second more
+// than the wanted song to be ruled out. One that is not known allows it.
+func rival(want, p Placed, have Prepared) bool {
+	if p.Seconds <= 0 || have.Seconds <= 0 {
+		return true
+	}
+	off := math.Abs(p.Seconds - have.Seconds)
+	return off <= 3 && off <= math.Abs(want.Seconds-have.Seconds)+1
 }
 
 // inPlace also says whether it is the name that fits. With full set, beside
@@ -117,7 +122,7 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 	}
 	// Another song that was not found by name may have changed places with this one.
 	for k, b := range beside {
-		if at[k] < 0 && like(b, have[i]) {
+		if at[k] < 0 && rival(want, b, have[i]) {
 			return -1, false
 		}
 	}
@@ -128,10 +133,10 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 		}
 	}
 	// Two editions may have different songs in one place. A name with nothing in
-	// common, as in another alphabet, needs most of the album to agree. Two codes
-	// that differ speak against any name.
+	// common, as in another alphabet, needs most of the album to agree and nearly
+	// the same length. Two codes that differ speak against any name.
 	codes := len(w.codes) > 0 && len(have[i].codes) > 0
-	if !ok || codes || alike < 0.5 && (against > 0 || agree*2 < len(have)) {
+	if !ok || codes || alike < 0.5 && (against > 0 || agree*2 < len(have) || math.Abs(want.Seconds-have[i].Seconds) > 1) {
 		return -1, false
 	}
 	return i, false // "Falling" and "Calling" may be two songs of one album

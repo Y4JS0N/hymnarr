@@ -420,6 +420,42 @@ func TestOnAlbumOfTranslatedTitles(t *testing.T) {
 	}
 }
 
+// Another unknown song of about the same length blocks the place only if it
+// fits as well as the wanted one, and one of another disc only if the files do
+// not say which disc they are of.
+func TestOnAlbumBesideASongAsLong(t *testing.T) {
+	const right = 210.0
+	place := func(title string, n int, seconds float64) match.Placed {
+		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: seconds}, Place: n}
+	}
+	known := []match.Placed{place("Morning", 1, 180), place("Candle", 2, 190), place("Thunder", 4, 230), place("Velvet", 5, 240)}
+	for _, c := range []struct {
+		what  string
+		disc  int // of the files
+		other match.Placed
+		file  float64
+		found bool
+	}{
+		{"a bonus song a little longer", 0, place("Compass", 6, 212), right, true},
+		{"a bonus song as long", 0, place("Compass", 6, 210.5), right, false},
+		{"a bonus song that fits better", 0, place("Compass", 6, 211), right + 1, false},
+		{"a bonus song without a length", 0, place("Compass", 6, 0), right, false},
+		{"another disc", 1, place("Compass", 0, right), right, true},
+		{"another disc, files do not say", 0, place("Compass", 0, right), right, false},
+		{"another disc, a little longer", 0, place("Compass", 0, 212.5), right, true},
+		{"not quite as long", 1, place("Compass", 6, 300), right + 1.5, false},
+	} {
+		var files []File
+		for i, n := range []string{"Morning", "Candle", "Schwanensee", "Thunder", "Velvet"} {
+			files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Disc: c.disc, Seconds: []float64{180, 190, c.file, 230, 240}[i]})
+		}
+		at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, right), known, func() []match.Placed { return append(known[:4:4], c.other) })
+		if ok != c.found || ok && at != "Schwanensee" {
+			t.Errorf("%s: %q %v", c.what, at, ok)
+		}
+	}
+}
+
 func TestPresent(t *testing.T) {
 	l := New([]File{{Path: "a"}, {Path: "b"}, {Path: "c"}})
 	l.Remove("a")

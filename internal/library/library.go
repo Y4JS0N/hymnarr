@@ -135,13 +135,15 @@ func (l *Library) OnAlbum(album, by string, number int, want match.Placed, besid
 	for _, d := range all {
 		var have []match.Prepared
 		var places, at []int
+		sorted := true
 		for _, i := range l.discs[d] {
 			if f := l.Files[i]; l.paths[f.Path] && l.prepared[i].Title != "" {
 				have, places, at = append(have, l.prepared[i]), append(places, f.Number), append(at, i)
+				sorted = sorted && f.Disc > 0
 			}
 		}
 		// A file that was fetched for another song of Spotify is that one.
-		if i := match.InPlace(want, beside, have, places, whole); i >= 0 && l.Files[at[i]].Spotify == "" {
+		if i := match.InPlace(want, beside, have, places, sorted, whole); i >= 0 && l.Files[at[i]].Spotify == "" {
 			return l.Files[at[i]].Path, true
 		}
 	}

@@ -97,7 +97,7 @@ func (p *Place) in(ctx context.Context, beside []spotify.Track, tracks []ytmusic
 		}
 		return out
 	}
-	i := match.InPlace(match.Placed{Song: song(p.Song), Place: p.Song.Number}, placed(beside), have, places, whole)
+	i := match.InPlace(match.Placed{Song: song(p.Song), Place: p.Song.Number}, placed(beside), have, places, false, whole)
 	if i < 0 {
 		return ytmusic.Result{}, false
 	}

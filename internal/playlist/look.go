@@ -125,7 +125,14 @@ func (s *Syncer) look(x *Song) {
 	path, ok := s.Library.Upload(x.ID)
 	if !ok && want != nil {
 		if path, ok = s.Library.Find(*want); !ok {
-			path, ok = s.onAlbum(x)
+			// On an older edition another song may stand there. If the file says
+			// which recording it is, that settles it.
+			if path, ok = s.onAlbum(x); ok {
+				if id := s.Library.Recording(path); id != "" {
+					r := s.recording(x, want)
+					ok = r.ID == "" || r.ID == id
+				}
+			}
 		}
 	}
 	waits := x.State == Got && s.waiting(x.Path)
@@ -188,16 +195,12 @@ func placed(t spotify.Track) match.Placed {
 // recorded is the last look before a download: the library may have the
 // recording under names and a code Spotify does not know. Without an answer the
 // song counts as missing, as MusicBrainz knows far from all songs.
-func (s *Syncer) recorded(ctx context.Context, x *Song) bool {
+func (s *Syncer) recorded(x *Song) bool {
 	want := x.names()
-	if s.Recording == nil || x.Link != "" || x.Pick != "" || want == nil {
+	if x.Pick != "" || want == nil {
 		return false
 	}
-	r, err := s.Recording(ctx, *want)
-	if err != nil && ctx.Err() == nil && !s.away {
-		s.away = errors.Is(err, brainz.ErrAway)
-		s.Say("%s: %v", x.name(), err)
-	}
+	r := s.recording(x, want)
 	if r.ID == "" {
 		return false
 	}
@@ -214,6 +217,23 @@ func (s *Syncer) recorded(ctx context.Context, x *Song) bool {
 		}
 	}
 	return false
+}
+
+// recording asks MusicBrainz about a song, once in a run.
+func (s *Syncer) recording(x *Song, want *match.Song) brainz.Recording {
+	if s.Recording == nil || x.Link != "" {
+		return brainz.Recording{}
+	}
+	if r, ok := s.recordings[x.ID]; ok {
+		return r
+	}
+	r, err := s.Recording(*want)
+	if err != nil && !errors.Is(err, context.Canceled) && !s.away {
+		s.away = errors.Is(err, brainz.ErrAway)
+		s.Say("%s: %v", x.name(), err)
+	}
+	s.recordings[x.ID] = r
+	return r
 }
 
 // here notes where in the library the song is.

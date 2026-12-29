@@ -133,10 +133,11 @@ type Syncer struct {
 	Album func(t spotify.Track) []spotify.Track
 
 	// Recording asks MusicBrainz which recording a song is. It may be nil.
-	Recording func(ctx context.Context, want match.Song) (brainz.Recording, error)
+	Recording func(want match.Song) (brainz.Recording, error)
 
-	past past
-	away bool // MusicBrainz was given up, which is said once
+	past       past
+	recordings map[string]brainz.Recording // answers of this run by song
+	away       bool                        // MusicBrainz was given up, which is said once
 }
 
 // Counts sums up a run.
@@ -349,6 +350,14 @@ func (l *List) merge(songs []upload.Track, part bool) {
 // looks up.
 func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop error) error {
 	s.recall()
+	s.recordings, s.away = map[string]brainz.Recording{}, false
+	// A dead list of an old version never learns the albums, but others may know them.
+	albums := map[string]string{}
+	for _, l := range s.State.Lists {
+		for _, x := range l.Songs {
+			albums[x.ID] = cmp.Or(albums[x.ID], x.AlbumID)
+		}
+	}
 	done := map[string]*Song{} // the same song on two playlists is one song
 	unfiled, tries := 0, 0
 	bad := map[string]int{}                      // failures in a row by site
@@ -409,11 +418,11 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			continue
 		}
 		c.Songs++
+		x.AlbumID = cmp.Or(x.AlbumID, albums[x.ID])
 		if first := done[x.ID]; first != nil {
-			left, album := x.Left, x.AlbumID
+			left := x.Left
 			*x = *first
-			// The first list may be a dead one that never learns the album.
-			x.Left, x.AlbumID = left, cmp.Or(x.AlbumID, album)
+			x.Left = left
 			c.count(x)
 			continue
 		}
@@ -440,7 +449,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			c.count(x)
 			continue
 		}
-		if s.recorded(ctx, x) {
+		if s.recorded(x) {
 			c.count(x)
 			continue
 		}

@@ -1,7 +1,6 @@
 package playlist
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -13,7 +12,7 @@ import (
 // brainz stands in for MusicBrainz and counts the questions.
 func (l *lab) brainz(r brainz.Recording, err error) *int {
 	n := 0
-	l.Recording = func(context.Context, match.Song) (brainz.Recording, error) { n++; return r, err }
+	l.Recording = func(match.Song) (brainz.Recording, error) { n++; return r, err }
 	return &n
 }
 

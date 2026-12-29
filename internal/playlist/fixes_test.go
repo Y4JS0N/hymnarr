@@ -814,3 +814,21 @@ func TestADeadListTakesNoAlbumID(t *testing.T) {
 		t.Errorf("read %d times, album %q", remote.artists, id)
 	}
 }
+
+// A dead list comes first, but the album is known from the living one.
+func TestADeadListLearnsTheAlbum(t *testing.T) {
+	x := song("a", "One")
+	x.Album, x.Number = "Rivers", 1
+	l := newLab(t, x)
+	l.site.fail["a"] = fetch.ErrNoMatch
+	living := x
+	living.AlbumID, l.site.songs[0].AlbumID = "id", "id"
+	l.State.Lists = []*List{{Source: Source{Link: "https://example.com/dead"}, Songs: []*Song{{Track: x}}}, {Source: Source{Link: "https://example.com/list"}, Songs: []*Song{{Track: living}}}}
+	l.Remote = &halfDead{artist: artist{l.site}}
+	if _, err := l.Run(context.Background(), []Source{{Link: "https://example.com/dead"}, {Link: "https://example.com/list"}}); err != nil {
+		t.Fatal(err)
+	}
+	if id := l.State.Lists[0].Songs[0].AlbumID; id != "id" {
+		t.Errorf("album %q", id)
+	}
+}

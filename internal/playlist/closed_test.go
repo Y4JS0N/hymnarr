@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Y4JS0N/hymnarr/internal/brainz"
 	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
 	"github.com/Y4JS0N/hymnarr/internal/upload"
@@ -176,6 +177,17 @@ func TestASongIsKnownByItsPlaceOnTheAlbum(t *testing.T) {
 	if asked, c := l.run(t, nil); asked != "" || c.Here != 5 {
 		t.Errorf("asked for %q: %+v", asked, c)
 	}
+	// The file says that it is another recording.
+	files[2].Recording = "other"
+	for id, want := range map[string]string{"rec": "Swan Lake", "other": "", "": ""} {
+		m := newLab(t, songs...)
+		m.Library, m.Album = library.New(files), l.Album
+		n := m.brainz(brainz.Recording{ID: id}, nil)
+		if asked, _ := m.run(t, nil); asked != want || *n != 1 {
+			t.Errorf("MusicBrainz says %q: asked for %q, %d questions", id, asked, *n)
+		}
+	}
+	files[2].Recording = ""
 	// Without the others of the album nobody can know.
 	l = newLab(t, songs[2])
 	l.Library = library.New(files)

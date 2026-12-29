@@ -17,6 +17,7 @@ import (
 	"github.com/Y4JS0N/hymnarr/internal/fetch"
 	"github.com/Y4JS0N/hymnarr/internal/genre"
 	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
 	"github.com/Y4JS0N/hymnarr/internal/shelf"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
@@ -149,7 +150,8 @@ func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Art
 		return all
 	}
 	if !o.noBrainz {
-		s.Recording = (&brainz.Client{HTTP: g.HTTP}).Of
+		mb := &brainz.Client{HTTP: g.HTTP}
+		s.Recording = func(want match.Song) (brainz.Recording, error) { return mb.Of(ctx, want) }
 	}
 	deezer := &genre.Deezer{HTTP: g.HTTP}
 	g.Genres = func(ctx context.Context, t spotify.Track) []string {
