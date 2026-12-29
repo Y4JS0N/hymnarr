@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,13 +128,24 @@ var ErrRefused = errors.New("YouTube refuses this internet address for now")
 // be on the playlist.
 var ErrPart = errors.New("YouTube did not send the whole list; the rest comes with a later sync")
 
+// Fault is the line of a program's errors that says what went wrong. yt-dlp may
+// give advice after it.
+func Fault(stderr string) string {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	for _, l := range slices.Backward(lines) {
+		if strings.HasPrefix(l, "ERROR:") {
+			return l
+		}
+	}
+	return lines[len(lines)-1]
+}
+
 // Reason makes an error of what yt-dlp said.
 func Reason(stderr string) error {
 	if strings.Contains(stderr, "not a bot") || strings.Contains(stderr, "HTTP Error 429") {
 		return ErrRefused
 	}
-	lines := strings.Split(strings.TrimSpace(stderr), "\n")
-	return errors.New(route.Redact(lines[len(lines)-1]))
+	return errors.New(route.Redact(Fault(stderr)))
 }
 
 // Single gives the id of the video a cleaned link names, or "" when it names

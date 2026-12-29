@@ -295,8 +295,7 @@ func runWith(ctx context.Context, in io.Reader, name string, args ...string) (st
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", fmt.Errorf("%s took too long", name)
 	} else if err != nil {
-		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
-		if last := lines[len(lines)-1]; last != "" {
+		if last := upload.Fault(stderr.String()); last != "" {
 			return "", fmt.Errorf("%s: %s", name, route.Redact(last))
 		}
 		return "", fmt.Errorf("%s: %w", name, err)

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 func TestFileName(t *testing.T) {
@@ -75,5 +77,27 @@ func TestTagger(t *testing.T) {
 	song.Title = "Two"
 	if err := g.Rename(context.Background(), at, song); err != nil || title() != "'Two' 300000" {
 		t.Errorf("%s %v", title(), err)
+	}
+}
+
+// yt-dlp may give advice in the lines after its error.
+func TestTheErrorIsTold(t *testing.T) {
+	g, inbox, _ := workshop(t)
+	stub, _ := exec.LookPath("yt-dlp")
+	script := `#!/bin/sh
+echo 'WARNING: old' >&2
+echo 'ERROR: [soundcloud] 1: This video is not available from your location due to geo restriction' >&2
+echo 'You might want to use a VPN or a proxy server (with --proxy) to workaround.' >&2
+exit 1
+`
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	song := upload.Track{Link: "https://soundcloud.com/x/y"}
+	if _, _, err := g.GetUpload(context.Background(), song, false, nil, inbox); err == nil || !strings.Contains(err.Error(), "geo restriction") {
+		t.Errorf("download: %v", err)
+	}
+	if _, err := upload.Read(context.Background(), song.Link, nil); err == nil || !strings.Contains(err.Error(), "geo restriction") {
+		t.Errorf("list: %v", err)
 	}
 }

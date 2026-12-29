@@ -49,6 +49,7 @@ var (
 // spellings are the words that are often written in another way.
 var spellings = map[string]string{
 	"pt": "part", "vol": "volume", "&": "and", "+": "and", "n": "and", "und": "and", "u": "you",
+	"o": "of", "ol": "old", "lil": "little", "cause": "because", "cuz": "because", "coz": "because",
 	"nite": "night", "tonite": "tonight", "thru": "through", "tho": "though", "til": "till", "okay": "ok",
 	"grey": "gray", "centre": "center", "theatre": "theater", "versus": "vs",
 	"mr": "mister", "sgt": "sergeant", "ms": "miss", "prolog": "prologue", "epilog": "epilogue",
@@ -102,8 +103,8 @@ func spellOne(name string) (s spelling) {
 		}
 	}
 	for i, w := range found {
-		// At an end "N" is a letter, as in "Vitamin N", and "&" a mere sign.
-		if to, ok := spellings[w]; ok && (to != "and" || i > 0 && i < len(found)-1) {
+		// At an end "N" and "O" are letters, as in "Vitamin N", and "&" a mere sign.
+		if to, ok := spellings[w]; ok && (to != "and" && to != "of" || i > 0 && i < len(found)-1) {
 			w = to
 		} else if w == "&" || w == "+" {
 			continue
