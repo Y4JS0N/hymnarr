@@ -347,7 +347,7 @@ func TestOnAlbumOfAnotherEdition(t *testing.T) {
 	// The place does count when the whole album agrees.
 	var files []File
 	for i, n := range []string{"Morning", "Candle", "Schwanensee", "Thunder", "Velvet"} {
-		files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: []float64{180, 190, 211, 230, 240}[i]})
+		files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: []float64{180, 190, 210.2, 230, 240}[i]})
 	}
 	agrees := func() []match.Placed { return append(lists[:3:3], place("Thunder", 4, 230)) }
 	// Two codes that differ say that these are two songs.
@@ -362,6 +362,19 @@ func TestOnAlbumOfAnotherEdition(t *testing.T) {
 	}
 	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, agrees); !ok || at != "Schwanensee" {
 		t.Errorf("found %q", at)
+	}
+	// Spotify's album may not hold the song of the older edition. Its length then
+	// fits by chance, and not as well as those of the others do.
+	files[2].Title, files[2].Seconds = "Ocean", 210.8
+	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, agrees); ok {
+		t.Errorf("%q counts as Swan Lake", at)
+	}
+	for i := range files { // all are off by about as much
+		files[i].Seconds -= 0.8
+	}
+	files[2].Title = "Schwanensee"
+	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210.7), lists, agrees); !ok || at != "Schwanensee" {
+		t.Errorf("cut lengths: found %q", at)
 	}
 }
 

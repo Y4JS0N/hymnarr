@@ -83,11 +83,13 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 			shift, agree = by, n
 		}
 	}
-	against := 0
+	against, apart := 0, 0.0 // apart is how far the lengths of the others are off
 	for k, b := range beside {
 		if at[k] >= 0 {
 			if places[at[k]]-b.Place != shift {
 				against++
+			} else {
+				apart = max(apart, math.Abs(b.Seconds-have[at[k]].Seconds))
 			}
 			continue
 		}
@@ -133,10 +135,15 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 		}
 	}
 	// Two editions may have different songs in one place. A name with nothing in
-	// common, as in another alphabet, needs most of the album to agree and nearly
-	// the same length. Two codes that differ speak against any name.
+	// common, as in another alphabet, needs most of the album to agree and a length
+	// that fits as well as those of the others do. In one edition they are off by
+	// some hundredths of a second. Of lengths in whole seconds each is off by chance.
+	// Two codes that differ speak against any name.
+	if apart += 0.25; apart > 1 || !slices.ContainsFunc(have, func(h Prepared) bool { return h.Seconds != math.Trunc(h.Seconds) }) {
+		apart = 1
+	}
 	codes := len(w.codes) > 0 && len(have[i].codes) > 0
-	if !ok || codes || alike < 0.5 && (against > 0 || agree*2 < len(have) || math.Abs(want.Seconds-have[i].Seconds) > 1) {
+	if !ok || codes || alike < 0.5 && (against > 0 || agree*2 < len(have) || math.Abs(want.Seconds-have[i].Seconds) > apart) {
 		return -1, false
 	}
 	return i, false // "Falling" and "Calling" may be two songs of one album

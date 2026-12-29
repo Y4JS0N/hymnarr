@@ -131,12 +131,9 @@ func (s *Syncer) look(x *Song) {
 			path, ok = s.byRecording(s.Library, x, want)
 			if !ok && x.State == Here && x.Known != nil {
 				// The file is gone, or MusicBrainz made two recordings one since.
-				if r, err := s.ask(x, *want); err == nil && r.ID != "" {
-					s.know(x, want, r)
-					path, ok = s.byRecording(s.Library, x, want)
-				}
+				x.Known.Open = true
 			}
-			if !ok {
+			if !ok && !(x.State == Here && s.asks(x)) { // what MusicBrainz says is surer than the place
 				path, ok = s.onAlbum(x)
 			}
 		}
@@ -158,8 +155,41 @@ func (s *Syncer) look(x *Song) {
 		}
 	case twin != nil && twin.State == Got: // one download will do for both
 		x.State, x.Path = Got, twin.Path
-	case twin != nil || s.State.Fetched[x.ID] || s.removed(x.ID, want):
-		x.State, x.Path = Gone, ""
+	case twin != nil || x.State == Gone || s.State.Fetched[x.ID] || s.removed(x.ID, want):
+		x.gone()
+	}
+}
+
+// gone notes that a person removed the song. Nobody waits for it any more.
+func (x *Song) gone() { x.State, x.Path, x.Soon = Gone, "", false }
+
+// asks says whether MusicBrainz has still to be asked about a file that is gone.
+func (s *Syncer) asks(x *Song) bool {
+	return s.Recording != nil && !s.away && x.Known != nil && x.Known.Open
+}
+
+// lost says whether the song counts as removed and MusicBrainz may know better.
+func (s *Syncer) lost(x *Song) bool { return x.State == Gone && s.asks(x) }
+
+// lookFor asks MusicBrainz about a song that seems to be removed. If it does not
+// answer, the next run asks again.
+func (s *Syncer) lookFor(x *Song) {
+	want := x.names()
+	if want == nil {
+		x.Known.Open = false
+		return
+	}
+	r, err := s.ask(x, *want)
+	if err != nil {
+		return
+	}
+	x.Known.Open = false
+	if r.ID == "" {
+		return
+	}
+	s.know(x, want, r)
+	if path, ok := s.byRecording(s.Library, x, want); ok {
+		s.here(x, path)
 	}
 }
 
@@ -219,7 +249,7 @@ func (s *Syncer) recorded(x *Song) bool {
 	}
 	if s.Removed != nil && !x.Want {
 		if _, ok := s.byRecording(s.Removed, x, want); ok {
-			x.State, x.Path = Gone, ""
+			x.gone()
 			return true
 		}
 	}
@@ -316,7 +346,7 @@ func (s *Syncer) lookAgain(x *Song, asked bool) {
 		x.Path = twin.Path
 	case twin != nil || s.removed("", want):
 		s.spare(x)
-		x.State, x.Path = Gone, ""
+		x.gone()
 	}
 }
 

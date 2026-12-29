@@ -25,7 +25,7 @@ func TestFindOnTheAlbum(t *testing.T) {
 		found       bool
 	}{
 		{"another language", plain, 203, 5, nil, true},
-		{"a second off", plain, 204, 5, nil, true},
+		{"a second off", plain, 204, 5, nil, true}, // the site only knows whole seconds
 		{"nearly the name", "Schwanen See Suite", 203, 3, nil, true},
 		{"too few songs known", other + " x", 203, 2, nil, false},
 		{"another length", plain, 210, 5, nil, false},

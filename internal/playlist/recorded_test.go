@@ -1,12 +1,16 @@
 package playlist
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/Y4JS0N/hymnarr/internal/brainz"
 	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
 // brainz stands in for MusicBrainz and counts the questions.
@@ -214,5 +218,138 @@ func TestDownloadsGoOnWithoutMusicBrainz(t *testing.T) {
 	l.brainz(brainz.Recording{}, errors.New("odd"))
 	if asked, _ := l.run(t, nil); asked != "a" {
 		t.Fatalf("fetched %q", asked)
+	}
+}
+
+// If it does not answer while the file is gone, the next run asks again.
+func TestAMergedRecordingIsAskedForUntilItIsKnown(t *testing.T) {
+	x := song("a", "Uno")
+	x.ISRC = "AABBB2600001"
+	l := newLab(t, x)
+	f := file("Band/Eins.mp3", "Eins")
+	f.Recording = "one"
+	l.Library = library.New([]library.File{f})
+	l.brainz(brainz.Recording{ID: "one"}, nil)
+	l.run(t, nil)
+	f.Path, f.Recording = "Band/Eins.flac", "two"
+	l.Library = library.New([]library.File{f})
+	for _, away := range []error{brainz.ErrAway, errors.New("busy")} {
+		l.brainz(brainz.Recording{}, away)
+		if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 {
+			t.Errorf("%v: asked for %q, %+v", away, asked, c)
+		}
+	}
+	l.brainz(brainz.Recording{ID: "two"}, nil)
+	if asked, c := l.run(t, nil); asked != "" || c.Here != 1 {
+		t.Errorf("back: asked for %q, %+v", asked, c)
+	}
+	// Once it has answered, a removed song is not asked about any more.
+	l.Library = library.New(nil)
+	n := l.brainz(brainz.Recording{ID: "two"}, nil)
+	l.run(t, nil)
+	if _, c := l.run(t, nil); c.Gone != 1 || *n != 1 {
+		t.Errorf("%+v after %d questions", c, *n)
+	}
+}
+
+// Hundreds of files can go at once, and it takes a second to ask about each. What
+// a person wants meanwhile counts.
+func TestNotesAreReadWhileManySongsAreLookedFor(t *testing.T) {
+	var songs []upload.Track
+	var files []library.File
+	for i := range 5 {
+		x := song(fmt.Sprint(i), fmt.Sprintf("Uno %d", i))
+		x.ISRC = fmt.Sprintf("AABBB260000%d", i)
+		songs = append(songs, x)
+		f := file(fmt.Sprintf("Band/%d.mp3", i), fmt.Sprintf("Eins %d", i))
+		f.Recording = x.ISRC
+		files = append(files, f)
+	}
+	l := newLab(t, songs...)
+	l.Library = library.New(files)
+	n := 0
+	l.Recording = func(m match.Song) (brainz.Recording, error) { n++; return brainz.Recording{ID: m.ISRC}, nil }
+	if _, c := l.run(t, nil); c.Here != 5 {
+		t.Fatalf("%+v", c)
+	}
+	l.Library, n = library.New(nil), 0
+	looks := 0
+	l.Between = func(doing string) bool {
+		if strings.HasPrefix(doing, "look for ") {
+			if looks++; looks == 2 {
+				l.do(t, Ask{Do: Bring, Song: "1"}, true)
+			}
+		}
+		return false
+	}
+	asked, c := l.run(t, nil)
+	if looks != 5 || asked != "1" || c.Gone != 4 || c.Got != 1 {
+		t.Errorf("%d looks, asked for %q, %+v", looks, asked, c)
+	}
+}
+
+// "Retry" on a song that turns out to be thrown out must not leave a mark that
+// makes every start a full run.
+func TestAThrownOutSongIsNotWaitedFor(t *testing.T) {
+	l := newLab(t, song("a", "Uno"))
+	l.Removed = library.New([]library.File{file("trash/Uno.mp3", "Uno")})
+	l.run(t, nil)
+	x := l.State.Lists[0].Songs[0]
+	x.State, x.Soon = NoMatch, true
+	if _, c := l.run(t, nil); c.Gone != 1 || x.Soon || l.State.Waits() {
+		t.Errorf("%+v, %+v", c, x)
+	}
+	old := newLab(t, song("a", "Uno"))
+	old.Library = library.New([]library.File{file("trash/Uno.mp3", "Uno")})
+	old.run(t, nil)
+	old.Library = library.New(nil)
+	x = old.State.Lists[0].Songs[0]
+	x.State, x.Soon = Gone, true // as 0.1.11 left it
+	if _, c := old.run(t, nil); c.Gone != 1 || old.State.Waits() {
+		t.Errorf("an old mark: %+v, %+v", c, x)
+	}
+	// Only MusicBrainz knows that this one was thrown out.
+	known := newLab(t, song("a", "Uno"))
+	f := file("trash/Eins.mp3", "Eins")
+	f.Recording = "rec"
+	known.Removed = library.New([]library.File{f})
+	known.brainz(brainz.Recording{ID: "rec"}, nil)
+	known.run(t, nil)
+	x = known.State.Lists[0].Songs[0]
+	x.Soon = true
+	if asked, c := known.run(t, nil); asked != "" || c.Gone != 1 || known.State.Waits() {
+		t.Errorf("known by its recording: asked for %q, %+v, %+v", asked, c, x)
+	}
+}
+
+// Dropping one link meanwhile must not lose the song for another one.
+func TestALinkDroppedWhileItsSongIsLookedFor(t *testing.T) {
+	const a, b = "https://open.spotify.com/playlist/0123456789abcdefABCDEF", "https://open.spotify.com/playlist/ABCDEF0123456789abcdef"
+	x := song("a", "Uno")
+	x.ISRC = "AABBB2600001"
+	l := newLab(t, x)
+	f := file("Band/Eins.mp3", "Eins")
+	f.Recording = "one"
+	l.Library = library.New([]library.File{f})
+	l.brainz(brainz.Recording{ID: "one"}, nil)
+	both := []Source{{Link: a}, {Link: b}}
+	if _, err := l.Run(context.Background(), both); err != nil {
+		t.Fatal(err)
+	}
+	f.Path, f.Recording = "Band/Eins.flac", "two"
+	l.Library = library.New([]library.File{f})
+	l.brainz(brainz.Recording{ID: "two"}, nil)
+	l.Between = func(doing string) bool {
+		if strings.HasPrefix(doing, "look for ") {
+			l.Between = nil
+			l.do(t, Ask{Do: Drop, Link: a}, false)
+		}
+		return false
+	}
+	if _, err := l.Run(context.Background(), both); err != nil {
+		t.Fatal(err)
+	}
+	if x := l.State.Lists[1].Songs[0]; l.Between != nil || x.State != Here || x.Path != f.Path {
+		t.Errorf("on the other list: %+v", x)
 	}
 }

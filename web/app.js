@@ -159,6 +159,7 @@ const alive = () => status && now() - new Date(status.alive) < (status.running ?
 function doing(d) {
   if (d === 'scan') return W.scan;
   if (d?.startsWith('read ')) return W.reading(d.slice(5));
+  if (d?.startsWith('look for ')) return W.seeking(d.slice(9));
   if (d?.startsWith('get ')) return W.getting(d.slice(4));
   return W.busy;
 }
