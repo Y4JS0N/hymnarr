@@ -35,6 +35,7 @@ type Track struct {
 	Title       string   `json:"title"`
 	Artists     []string `json:"artists"`
 	Album       string   `json:"album"`
+	AlbumID     string   `json:"album_id,omitempty"`
 	AlbumArtist string   `json:"album_artist"`
 	Date        string   `json:"date"`
 	Number      int      `json:"number"`
@@ -105,7 +106,7 @@ func (t track) out(a *album) Track {
 		o.Artists = append(o.Artists, x.Name)
 	}
 	if a != nil {
-		o.Album, o.Date = a.Name, a.Date
+		o.Album, o.AlbumID, o.Date = a.Name, a.ID, a.Date
 		if len(a.Artists) > 0 {
 			o.AlbumArtist = a.Artists[0].Name
 		}

@@ -121,7 +121,7 @@ func TestArtistTracksAreComplete(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := json.Marshal(l.Tracks[1])
-	want, _ := json.Marshal(Track{ID: "n1", Title: "Hit", Artists: []string{"Band"}, Album: "Record new", AlbumArtist: "Band",
+	want, _ := json.Marshal(Track{ID: "n1", Title: "Hit", Artists: []string{"Band"}, Album: "Record new", AlbumID: "new", AlbumArtist: "Band",
 		Date: "2024-06-01", Number: 4, Disc: 2, Seconds: 201, ISRC: "n1", Cover: "big"})
 	if string(got) != string(want) {
 		t.Errorf("got  %s\nwant %s", got, want)
@@ -269,5 +269,33 @@ func TestATokenThatEndsBetweenTwoTries(t *testing.T) {
 	c := &Client{ID: "a", Secret: "b", HTTP: srv.Client(), API: srv.URL, Auth: srv.URL + "/token"}
 	if l, err := c.Read(context.Background(), "https://open.spotify.com/track/0123456789ab"); err != nil || l.Name != "One" || given != 2 {
 		t.Errorf("%+v %v after %d tokens", l, err, given)
+	}
+}
+
+func TestAlbum(t *testing.T) {
+	asked := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/token") {
+			fmt.Fprint(w, `{"access_token":"t","expires_in":3600}`)
+			return
+		}
+		asked++
+		fmt.Fprint(w, `{"total":2,"items":[{"id":"a","name":"One","track_number":1,"disc_number":1,"duration_ms":1000,"artists":[{"name":"Band"}]},{"id":"b","name":"Two","track_number":2,"disc_number":1,"duration_ms":2000,"artists":[{"name":"Band"}]}]}`)
+	}))
+	defer s.Close()
+	c := &Client{ID: "x", Secret: "y", HTTP: s.Client(), API: s.URL, Auth: s.URL + "/token"}
+	song := Track{ID: "a", Album: "Rivers", AlbumID: "id", AlbumArtist: "The Band", Date: "2001"}
+	for range 2 {
+		got, err := c.Album(context.Background(), song)
+		if err != nil || len(got) != 2 || got[1].Number != 2 || got[1].Album != "Rivers" || got[1].AlbumArtist != "The Band" || got[1].Date != "2001" {
+			t.Fatalf("%+v %v", got, err)
+		}
+	}
+	if asked != 1 {
+		t.Errorf("asked %d times", asked)
+	}
+	song.AlbumID = ""
+	if got, err := c.Album(context.Background(), song); err != nil || len(got) != 0 || asked != 1 {
+		t.Errorf("without an id: %v %v", got, err)
 	}
 }

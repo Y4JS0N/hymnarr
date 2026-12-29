@@ -17,6 +17,10 @@ NAMES = {
     "artists": ("artists", "TXXX:ARTISTS", "TXXX:Artists", "----:com.apple.iTunes:ARTISTS"),
     "genres": ("genre", "\xa9gen", "TCON", "WM/Genre"),
     "isrc": ("isrc", "TSRC", "----:com.apple.iTunes:ISRC", "WM/ISRC"),
+    "album": ("album", "\xa9alb", "TALB", "WM/AlbumTitle"),
+    "album_artist": ("albumartist", "album artist", "aART", "TPE2", "WM/AlbumArtist"),
+    "number": ("tracknumber", "trkn", "TRCK", "WM/TrackNumber"),
+    "disc": ("discnumber", "disk", "TPOS", "WM/PartOfSet"),
     "source": ("source", "purl", "comment", "woas", "TXXX:purl", "TXXX:comment", "\xa9cmt"),
     # spotDL notes here which song it was asked for
     "spotify": ("woas", "WOAS", "----:spotdl:WOAS"),
@@ -63,6 +67,12 @@ def read(line):
         out["artists"] = first("artists") or first("artist")
         out["genres"] = first("genres")
         out["isrc"] = next(iter(first("isrc")), "")
+        for key in "album", "album_artist":
+            out[key] = next(iter(first(key)), "")
+        for key in "number", "disc":
+            # "3", "3/12" or (3, 12)
+            found = re.search(r"\d{1,4}", next(iter(first(key)), ""))
+            out[key] = int(found[0]) if found else 0
         for key, link, names in ("upload", UPLOAD, "source"), ("spotify", SPOTIFY, "spotify"):
             ids = (link.search(v) for vs in values(tags, NAMES[names]) for v in vs)
             out[key] = next((m[1] for m in ids if m), "")

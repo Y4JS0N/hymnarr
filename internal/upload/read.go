@@ -124,6 +124,10 @@ var errAway = errors.New("this Bandcamp page sends its visitors to another websi
 // makes it last longer.
 var ErrRefused = errors.New("YouTube refuses this internet address for now")
 
+// ErrSite is a refusal by another site. It can last for months, so unlike
+// ErrRefused it counts as a failure, and the song waits longer each time.
+var ErrSite = errors.New("the site refuses this internet address for now")
+
 // ErrPart comes with a list that is not whole. What is missing from it may still
 // be on the playlist.
 var ErrPart = errors.New("YouTube did not send the whole list; the rest comes with a later sync")
@@ -144,6 +148,9 @@ func Fault(stderr string) string {
 func Reason(stderr string) error {
 	if strings.Contains(stderr, "not a bot") || strings.Contains(stderr, "HTTP Error 429") {
 		return ErrRefused
+	}
+	if strings.Contains(stderr, "client challenge") { // Bandcamp's word for the same
+		return ErrSite
 	}
 	return errors.New(route.Redact(Fault(stderr)))
 }

@@ -3,7 +3,6 @@ package fetch
 import (
 	"cmp"
 	"context"
-	"math"
 	"slices"
 
 	"github.com/Y4JS0N/hymnarr/internal/match"
@@ -15,6 +14,18 @@ import (
 type Place struct {
 	Song   spotify.Track
 	Beside []spotify.Track
+	// All asks for the whole album, if too few songs of it are known. It may be nil.
+	All func(ctx context.Context, t spotify.Track) ([]spotify.Track, error)
+}
+
+// near are the other songs on the same disc of the same album.
+func (p *Place) near(songs []spotify.Track) (out []spotify.Track) {
+	for _, t := range songs {
+		if t.Album == p.Song.Album && t.AlbumArtist == p.Song.AlbumArtist && t.Date == p.Song.Date && t.Number > 0 && t.Number != p.Song.Number && max(t.Disc, 1) == max(p.Song.Disc, 1) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func song(t spotify.Track) match.Song {
@@ -28,11 +39,11 @@ func (p *Place) find(ctx context.Context, s Searcher, not []string) (Found, bool
 	if p == nil || p.Song.Album == "" || p.Song.Number <= 0 || p.Song.Seconds <= 0 || len(p.Song.Artists) == 0 {
 		return Found{}, false
 	}
-	var beside []spotify.Track
-	for _, t := range p.Beside {
-		if t.Album == p.Song.Album && t.AlbumArtist == p.Song.AlbumArtist && t.Date == p.Song.Date && t.Number > 0 && t.Number != p.Song.Number && max(t.Disc, 1) == max(p.Song.Disc, 1) {
-			beside = append(beside, t)
-		}
+	beside := p.near(p.Beside)
+	if len(beside) < 3 && p.All != nil {
+		// Without the list the search for videos still goes on.
+		all, _ := p.All(ctx, p.Song)
+		beside = p.near(all)
 	}
 	if len(beside) < 3 {
 		return Found{}, false
@@ -53,50 +64,41 @@ func (p *Place) find(ctx context.Context, s Searcher, not []string) (Found, bool
 		if err != nil {
 			continue
 		}
-		if r, ok := inPlace(p.Song, beside, tracks); ok && !slices.Contains(not, r.ID) {
+		if r, ok := p.in(ctx, beside, tracks); ok && !slices.Contains(not, r.ID) {
 			return Found{r, 0.9}, true
 		}
 	}
 	return Found{}, false
 }
 
-// inPlace compares the track lists and returns the one in the song's place.
-func inPlace(want spotify.Track, beside []spotify.Track, tracks []ytmusic.Result) (ytmusic.Result, bool) {
-	have := make([]match.Prepared, len(tracks))
+// in compares the track lists and returns the one in the song's place.
+func (p *Place) in(ctx context.Context, beside []spotify.Track, tracks []ytmusic.Result) (ytmusic.Result, bool) {
+	have, places := make([]match.Prepared, len(tracks)), make([]int, len(tracks))
 	for i, t := range tracks {
 		have[i] = match.Prepare(match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds})
+		places[i] = t.Place
 	}
-	// On a second disc, or behind a bonus song, all numbers are off by the same.
-	shifts, taken := map[int]int{}, map[int]bool{}
-	for _, b := range beside {
-		w, at, best := match.Prepare(song(b)), -1, 0.0
-		for i := range tracks {
-			if s := w.Score(have[i]); s >= match.Accept && s > best && math.Abs(b.Seconds-tracks[i].Seconds) <= 3 {
-				at, best = i, s
+	placed := func(songs []spotify.Track) (out []match.Placed) {
+		for _, b := range songs {
+			out = append(out, match.Placed{Song: song(b), Place: b.Number})
+		}
+		return out
+	}
+	whole := func() []match.Placed {
+		if p.All == nil {
+			return nil
+		}
+		all, _ := p.All(ctx, p.Song)
+		out := placed(p.near(all))
+		for _, t := range all {
+			if max(t.Disc, 1) != max(p.Song.Disc, 1) {
+				out = append(out, match.Placed{Song: song(t)})
 			}
 		}
-		if at >= 0 {
-			shifts[tracks[at].Place-b.Number]++
-			taken[at] = true
-		}
+		return out
 	}
-	shift, agree := 0, 0
-	for by, n := range shifts {
-		if n > agree {
-			shift, agree = by, n
-		}
-	}
-	if agree < 3 || agree*5 < len(beside)*4 {
-		return ytmusic.Result{}, false
-	}
-	i := slices.IndexFunc(tracks, func(t ytmusic.Result) bool { return t.Place == want.Number+shift })
-	if i < 0 || taken[i] || math.Abs(want.Seconds-tracks[i].Seconds) > 2 {
-		return ytmusic.Result{}, false
-	}
-	alike, ok := match.Prepare(song(want)).SameVersion(have[i])
-	// Two editions may have different songs in one place. A name with nothing in
-	// common, as in another alphabet, needs most of the album to agree.
-	if !ok || alike < 0.5 && (agree < len(beside) || agree*2 < len(tracks)) {
+	i := match.InPlace(match.Placed{Song: song(p.Song), Place: p.Song.Number}, placed(beside), have, places, whole)
+	if i < 0 {
 		return ytmusic.Result{}, false
 	}
 	return tracks[i], true

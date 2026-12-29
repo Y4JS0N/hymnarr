@@ -3,6 +3,7 @@ package playlist
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -723,5 +724,93 @@ func TestLockedSongsDoNotUseUpTheLimit(t *testing.T) {
 	l.Limit = 2
 	if asked, c := l.run(t, nil); asked != "a b c d e f x y" || c.Got != 2 || c.Waiting != 1 {
 		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+// Bandcamp may refuse for months, which must not hold up the songs of others.
+func TestASiteThatRefusesHoldsUpNothing(t *testing.T) {
+	var songs []upload.Track
+	for _, id := range []string{"a", "b", "c", "d"} {
+		songs = append(songs, song(id, "Song "+id))
+	}
+	songs[0].Link, songs[1].Link = "https://one.bandcamp.com/track/a", "https://two.bandcamp.com/track/b"
+	l := newLab(t, songs...)
+	l.Limit = 2
+	l.site.fail["a"], l.site.fail["b"] = upload.ErrSite, upload.ErrSite
+	l.run(t, nil)
+	if x := l.first(); x.State != Failed || x.Error != upload.ErrSite.Error() || x.Next.IsZero() {
+		t.Errorf("%+v", x)
+	}
+	l.site.asked = nil
+	l.now = l.now.Add(3 * time.Hour)
+	if asked, c := l.run(t, nil); asked != "c d" || c.Got != 2 {
+		t.Errorf("then asked for %q: %+v", asked, c)
+	}
+}
+
+func TestAListThatIsRefusedSaysSo(t *testing.T) {
+	l := newLab(t)
+	l.site.down = fmt.Errorf("cannot read the link: %w", upload.ErrSite)
+	l.run(t, nil)
+	if got := l.State.Lists[0].Error; got != upload.ErrSite.Error() {
+		t.Errorf("it says %q", got)
+	}
+}
+
+// Version 0.1.8 kept no album ids, and an album is read only every 30 days.
+func TestAListWithoutAlbumIDsIsReadAgain(t *testing.T) {
+	for state, reads := range map[string]int{"": 1, Failed: 1, NoMatch: 1, Here: 0, Gone: 0} {
+		x := song("a", "One")
+		x.Album = "Rivers"
+		l := newLab(t, x)
+		l.run(t, nil)
+		first := l.State.Lists[0]
+		first.Kind, first.Songs[0].State, first.Songs[0].Next = "album", state, l.now.Add(24*time.Hour)
+		l.site.reads, l.site.songs[0].AlbumID = 0, "id"
+		l.now = l.now.Add(time.Hour)
+		l.run(t, nil)
+		first.Kind = "album"
+		l.run(t, nil)
+		if l.site.reads != reads {
+			t.Errorf("%q: read %d times", state, l.site.reads)
+		}
+	}
+}
+
+type halfDead struct {
+	artist
+	artists int
+}
+
+func (h *halfDead) Read(ctx context.Context, link string) (string, string, []upload.Track, error) {
+	if strings.HasSuffix(link, "/dead") {
+		return "", "", nil, errors.New("gone")
+	}
+	h.artists++
+	return h.artist.Read(ctx, link)
+}
+
+// A dead playlist of 0.1.8 must not take the album id away from another list.
+func TestADeadListTakesNoAlbumID(t *testing.T) {
+	x := song("a", "One")
+	x.Album = "Rivers"
+	l := newLab(t, x)
+	l.site.fail["a"] = fetch.ErrNoMatch
+	dead, live := Source{Link: "https://example.com/dead"}, Source{Link: "https://example.com/artist"}
+	l.State.Lists = []*List{
+		{Source: dead, Kind: "playlist", Songs: []*Song{{Track: x, State: NoMatch, Next: l.now.Add(24 * time.Hour)}}},
+		{Source: live, Kind: "artist", Read: l.now.Add(-time.Hour), Songs: []*Song{{Track: x, State: NoMatch, Next: l.now.Add(24 * time.Hour)}}},
+	}
+	l.site.songs[0].AlbumID = "id"
+	remote := &halfDead{artist: artist{l.site}}
+	l.Remote = remote
+	for range 4 {
+		if _, err := l.Run(context.Background(), []Source{dead, live}); err != nil {
+			t.Fatal(err)
+		}
+		l.now = l.now.Add(12 * time.Hour)
+	}
+	if id := l.State.Lists[1].Songs[0].AlbumID; remote.artists != 1 || id != "id" {
+		t.Errorf("read %d times, album %q", remote.artists, id)
 	}
 }

@@ -113,7 +113,8 @@ func (s *Shelf) put(name string, t upload.Track, lib *library.Library, own strin
 	if err != nil {
 		return f, false, err
 	}
-	f = library.File{Path: path.Join(artist, album, file), Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}
+	f = library.File{Path: path.Join(artist, album, file), Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC,
+		Album: t.Album, Of: t.AlbumArtist, Number: t.Number, Disc: t.Disc}
 	if t.Link != "" {
 		f.Upload = t.ID
 	}

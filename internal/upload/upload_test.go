@@ -168,3 +168,17 @@ func TestReadAsksYtdlp(t *testing.T) {
 		t.Errorf("without a word: %v", err)
 	}
 }
+
+func TestRefusals(t *testing.T) {
+	for text, want := range map[string]error{
+		"ERROR: [youtube] x: Sign in to confirm you're not a bot":                      ErrRefused,
+		"ERROR: [Bandcamp:album] x: Got client challenge webpage response with chrome": ErrSite,
+	} {
+		if err := Reason(text); err != want {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+	if err := Reason("ERROR: offline"); errors.Is(err, ErrRefused) {
+		t.Error("any error counts as a refusal")
+	}
+}

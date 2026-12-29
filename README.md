@@ -92,11 +92,13 @@ Then remove the HolyArrs container and start it again with your usual command pl
 
 **Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account. A Bandcamp page that leads to the artist's own website is not followed.
 
-**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.8` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
+**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.9` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
 
 **Removing the plugin does not stop the helper**; it goes on downloading. Stop it with `docker compose rm -sf hymnarr-helper` and take it out of `compose.yml`, or with `docker rm -f hymnarr-helper`. On Unraid, remove its container. Your music and playlists stay.
 
 **Something wrong?** `docker compose logs hymnarr-helper` (or `docker logs hymnarr-helper`) says what. "Cannot write to the folder" and "the settings cannot be read" mostly mean that the two run as different users.
+
+**"The site is refusing Hymnarr for now"?** Its bot check turned the download away. Since September 2026 Bandcamp does that to yt-dlp for many people, with and without a VPN ([yt-dlp #17618](https://github.com/yt-dlp/yt-dlp/issues/17618)), so Bandcamp links may not work at the moment. Hymnarr does not get around such checks; it tries again later, and waits longer each time a song is refused.
 
 **"Could not read part of the library"?** The page names what the helper may not read. It goes on without those folders, and songs it knew there still count as yours. Give its user the right to read them. If too much is locked, it downloads nothing until you do. Recycle bins and other system folders of a NAS, such as `#recycle` and `@eaDir`, are passed over, and so is everything that starts with a dot. Hymnarr does not follow links inside the music folder: if an artist folder is only a link to another place, the first two new songs for it wait in the inbox, and the rest are not downloaded until it is a real folder.
 
@@ -135,7 +137,7 @@ These go to the end of `command` (the end of the `docker run` line, or Post Argu
 
 `go test ./...` needs nothing else. The plugin is in the root folder, the helper in `cmd/helper` and `helper`.
 
-- **Helper:** `docker build -f helper/Dockerfile -t hymnarr-helper .`, then `helper/check.sh hymnarr-helper` starts it once without internet.
+- **Helper:** `docker build -f helper/Dockerfile -t hymnarr-helper .`, then `helper/check.sh hymnarr-helper` starts it once without internet and tries the page in both languages. `helper/sites.sh hymnarr-helper` reads a link from each real site; GitHub does that each week.
 - **Plugin:** `CGO_ENABLED=0 go build -o plugin .`, put it with `holyarrs-plugin.json` and `icon.svg` into `<config>/plugins/_dev/hymnarr/`, and turn on developer mode on the Plugins page, install it there and choose `/desk`.
 - **Images:** GitHub builds `:edge` from main, and `:latest` from the newest version tag.
 

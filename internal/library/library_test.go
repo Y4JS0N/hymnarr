@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -235,6 +236,187 @@ func TestReader(t *testing.T) {
 	}
 	if lib, _ := l.scan(nil); !l.finds(lib, "Song 3") || len(lib.Files) != len(songs)+2 {
 		t.Fatalf("%+v", lib.Files)
+	}
+}
+
+// The place on the album is read from every kind of tag.
+func TestReaderAlbum(t *testing.T) {
+	if exec.Command("python3", "-c", "import mutagen").Run() != nil || exec.Command("ffmpeg", "-version").Run() != nil {
+		t.Skip("needs mutagen and ffmpeg")
+	}
+	l := newLab(t)
+	l.Reader, _ = filepath.Abs("../../helper/scan.py")
+	for _, ext := range []string{"opus", "mp3", "m4a", "flac", "wma"} {
+		p := filepath.Join(l.root, "song."+ext)
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-metadata", "title=One", "-metadata", "artist=Band", "-metadata", "album=Rivers",
+			"-metadata", "album_artist=The Band", "-metadata", "track=3/12", "-metadata", "disc=2/2", p).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+	}
+	lib, _ := l.scan(nil)
+	if len(lib.Files) != 5 {
+		t.Fatalf("%+v", lib.Files)
+	}
+	for _, f := range lib.Files {
+		if f.Album != "Rivers" || f.Of != "The Band" || f.Number != 3 || f.Disc != 2 {
+			t.Errorf("%s: %q by %q, number %d of disc %d", f.Path, f.Album, f.Of, f.Number, f.Disc)
+		}
+	}
+}
+
+func TestOnAlbum(t *testing.T) {
+	names := []string{"Morning", "Candle", "Schwanensee", "Thunder", "Velvet"}
+	place := func(title string, n int, code string) match.Placed {
+		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: 200 + float64(10*n), ISRC: code}, Place: n}
+	}
+	beside := []match.Placed{place("Morning", 1, ""), place("Candle", 2, ""), place("Thunder", 4, ""), place("Velvet", 5, "")}
+	whole := func() []match.Placed { return beside }
+	for _, c := range []struct {
+		what   string
+		change func(files []File) []File
+		want   match.Placed
+		found  bool
+	}{
+		{"another language", nil, place("Swan Lake", 3, "A"), true},
+		{"one song is not in the library", func(f []File) []File { return f[:4] }, place("Swan Lake", 3, ""), true},
+		{"it is not in the library", func(f []File) []File { return append(f[:2:2], f[3:]...) }, place("Swan Lake", 3, ""), false},
+		{"too little of the album", func(f []File) []File { return f[1:4] }, place("Swan Lake", 3, ""), false},
+		{"another album", func(f []File) []File {
+			for i := range f {
+				f[i].Album = "Rivers (Live)"
+			}
+			return f
+		}, place("Swan Lake", 3, ""), false},
+		{"another disc", func(f []File) []File {
+			for i := range f {
+				f[i].Disc = 2
+			}
+			return f
+		}, place("Swan Lake", 3, ""), false},
+		{"another length", func(f []File) []File { f[2].Seconds = 210; return f }, place("Swan Lake", 3, ""), false},
+		{"another code", func(f []File) []File { f[2].ISRC = "B"; return f }, place("Swan Lake", 3, "A"), false},
+		{"fetched for another song", func(f []File) []File { f[2].Spotify = "x"; return f }, place("Swan Lake", 3, ""), false},
+		{"another version", func(f []File) []File { f[2].Title = "Schwanensee (Live)"; return f }, place("Swan Lake", 3, ""), false},
+	} {
+		var files []File
+		for i, n := range names {
+			files = append(files, File{Path: "Band/Rivers/" + n + ".flac", Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: 210 + float64(10*i)})
+		}
+		if c.change != nil {
+			files = c.change(files)
+		}
+		l := New(files)
+		at, ok := l.OnAlbum("Rivers", "Band", 1, c.want, beside, whole)
+		if ok != c.found || ok && at != "Band/Rivers/Schwanensee.flac" {
+			t.Errorf("%s: %q %v", c.what, at, ok)
+		}
+		if ok {
+			l.Remove(at)
+			if at, ok := l.OnAlbum("Rivers", "Band", 1, c.want, beside, whole); ok {
+				t.Errorf("%s: found %q after it was removed", c.what, at)
+			}
+		}
+	}
+}
+
+// On an older edition another song of the album stands in this one's place, and
+// the lists do not hold that song.
+func TestOnAlbumOfAnotherEdition(t *testing.T) {
+	place := func(title string, n int, seconds float64) match.Placed {
+		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: seconds}, Place: n}
+	}
+	lists := []match.Placed{place("Morning", 1, 180), place("Candle", 2, 190), place("Velvet", 5, 240)}
+	for _, c := range [][2]string{{"Swan Lake", "Ocean"}, {"Good Times", "Good Night"}, {"Love Song", "Love Story"}, {"Outro", "Intro"}, {"Falling", "Calling"}, {"Morning Light", "Morning Night"}} {
+		want, other := c[0], c[1]
+		var files []File
+		for i, n := range []string{"Morning", "Candle", other, "Thunder", "Velvet"} {
+			files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: []float64{180, 190, 211, 230, 240}[i]})
+		}
+		for what, whole := range map[string]func() []match.Placed{
+			"the whole album": func() []match.Placed { return append(lists[:3:3], place(other, 4, 211)) },
+			"no answer":       func() []match.Placed { return nil },
+			"nobody to ask":   nil,
+		} {
+			for _, files := range [][]File{files, append(files[:3:3], files[4])} {
+				if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place(want, 3, 210), lists, whole); ok {
+					t.Errorf("%s: %q counts as %s", what, at, want)
+				}
+			}
+		}
+	}
+	// The place does count when the whole album agrees.
+	var files []File
+	for i, n := range []string{"Morning", "Candle", "Schwanensee", "Thunder", "Velvet"} {
+		files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: []float64{180, 190, 211, 230, 240}[i]})
+	}
+	agrees := func() []match.Placed { return append(lists[:3:3], place("Thunder", 4, 230)) }
+	// Two codes that differ say that these are two songs.
+	for _, c := range [][2]string{{"Love Song", "Love Story"}, {"Falling", "Calling"}} {
+		coded := slices.Clone(files)
+		coded[2].Title, coded[2].ISRC = c[1], "B"
+		want := place(c[0], 3, 210)
+		want.ISRC = "A"
+		if _, ok := New(coded).OnAlbum("Rivers", "Band", 1, want, lists, agrees); ok {
+			t.Errorf("%s counts as %s", c[1], c[0])
+		}
+	}
+	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, agrees); !ok || at != "Schwanensee" {
+		t.Errorf("found %q", at)
+	}
+}
+
+// Two discs in one folder, without disc numbers in the files.
+func TestOnAlbumOfTwoDiscs(t *testing.T) {
+	var files []File
+	var first []match.Placed
+	for disc, names := range [][]string{{"Morning", "Candle", "Love Song", "Thunder", "Velvet"}, {"Compass", "Harbour", "Love Story", "Lantern", "Meadow"}} {
+		for i, n := range names {
+			seconds := float64(200 + 20*i + disc)
+			if disc == 0 {
+				first = append(first, match.Placed{Song: match.Song{Title: n, Artists: []string{"Band"}, Seconds: seconds}, Place: i + 1})
+			}
+			if n != "Love Song" {
+				files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: seconds})
+			}
+		}
+	}
+	beside := slices.Delete(slices.Clone(first), 2, 3)
+	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, first[2], beside, func() []match.Placed { return beside }); ok {
+		t.Errorf("%q counts as Love Song", at)
+	}
+	// Of the second disc only the song with the same number is there.
+	files = slices.DeleteFunc(files, func(f File) bool { return int(f.Seconds)%2 == 1 && f.Title != "Love Story" })
+	album := append(slices.Clone(beside), match.Placed{Song: match.Song{Title: "Love Story", Artists: []string{"Band"}, Seconds: 241}})
+	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, first[2], beside, func() []match.Placed { return album }); ok {
+		t.Errorf("%q counts as Love Song, with one song of the second disc", at)
+	}
+}
+
+// Where one title of an album is translated, others are too.
+func TestOnAlbumOfTranslatedTitles(t *testing.T) {
+	names := []string{"Morning", "Candle", "Swan Lake", "Thunder", "Velvet", "Nutcracker", "Compass", "Harbour"}
+	files, songs := []File{}, []match.Placed{}
+	for i, n := range names {
+		songs = append(songs, match.Placed{Song: match.Song{Title: n, Artists: []string{"Band"}, Seconds: 200 + float64(10*i)}, Place: i + 1})
+		if other := map[string]string{"Swan Lake": "Schwanensee", "Nutcracker": "Der Nussknacker"}[n]; other != "" {
+			n = other
+		}
+		files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: 200 + float64(10*i)})
+	}
+	for i, want := range map[int]string{2: "Schwanensee", 5: "Der Nussknacker"} {
+		others := slices.Delete(slices.Clone(songs), i, i+1)
+		if at, ok := New(files).OnAlbum("Rivers", "Band", 1, songs[i], others, func() []match.Placed { return others }); !ok || at != want {
+			t.Errorf("%s is %q", songs[i].Title, at)
+		}
+	}
+	// The two may have changed places, which only their lengths can tell.
+	files[2].Title, files[5].Title = files[5].Title, files[2].Title
+	songs[2].Seconds, songs[5].Seconds, files[2].Seconds, files[5].Seconds = 220, 221, 221, 220
+	for _, i := range []int{2, 5} {
+		others := slices.Delete(slices.Clone(songs), i, i+1)
+		if at, ok := New(files).OnAlbum("Rivers", "Band", 1, songs[i], others, func() []match.Placed { return others }); ok {
+			t.Errorf("%s is %q after the change", songs[i].Title, at)
+		}
 	}
 }
 

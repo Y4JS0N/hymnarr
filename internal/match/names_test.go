@@ -206,9 +206,21 @@ func TestActsNamedAfterTheArtist(t *testing.T) {
 		{{Title: "Closer", Artists: []string{"Marla & Cover Drive"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla", "Cover Drive"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"Simon & Garth"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Simon & Garth", "Cover Drive"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"Simon & Garth"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Simon & Garth & Cover Drive"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Cover Drive"}, Seconds: 200}, {Title: "Cover Drive - Closer", Artists: []string{"Red Lion"}, Seconds: 200}},
+		{{Title: "Cover My Marla", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Cover My Marla - Official Video", Artists: []string{"Marla"}, Seconds: 200}},
+		{{Title: "Cover Me", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla - Cover Me", Artists: []string{"Red Lion"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer - Tribute to Paul", Artists: []string{"Marla"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla feat. Paul Tribute Band"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"The Cover Girls"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Cover Girls"}, Seconds: 201}},
 		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer (Tribute to Paul)", Artists: []string{"Marla"}, Seconds: 200}},
 		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla - Tribute (Official Video)", Artists: []string{"MarlaVEVO"}, Seconds: 201}},
+		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla Tribute - Official Video", Artists: []string{"Marla"}, Seconds: 200}},
+		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla \"Tribute\" - Official Video", Artists: []string{"MarlaVEVO"}, Seconds: 200}},
+		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla Tribute - Official Video", Artists: []string{"Red Lion"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla String Quartet"}, Seconds: 200}, {Title: "Marla String Quartet Tribute to Paul - Closer", Artists: []string{"Marla String Quartet"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla", "Paul Tribute Band"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla", "Paul Tribute Band"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla", "The Cover Band"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}},
 	} {
 		if s := Score(c[0], c[1]); s < Accept {
 			t.Errorf("%v and %v: %.2f", c[0], c[1], s)
@@ -232,5 +244,27 @@ func TestActsNamedAfterTwo(t *testing.T) {
 				t.Errorf("%s is not itself: %.2f", act, s)
 			}
 		}
+	}
+}
+
+// The act may stand only in the title, on a channel with any name.
+func TestActsNamedInTheTitle(t *testing.T) {
+	for artist, acts := range map[string][]string{
+		"Marla":         {"Marla Tribute Band", "Piano Tribute to Marla", "Marla Cover Band", "Sped Up Marla", "Marla 8D", "Marla Karaoke"},
+		"Simon & Garth": {"Simon & Garth Tribute Band", "Simon and Garth Tribute"},
+	} {
+		want := Song{Title: "Closer", Artists: []string{artist}, Seconds: 200}
+		for _, act := range acts {
+			for _, title := range []string{act + " - Closer", "Closer - " + act} {
+				if s := Score(want, Song{Title: title, Artists: []string{"Red Lion"}, Seconds: 200}); s >= Accept {
+					t.Errorf("%s counts as %s: %.2f", title, artist, s)
+				}
+			}
+		}
+	}
+	want := Song{Title: "Closer", Artists: []string{"Tom Penny"}, Seconds: 200}
+	have := Song{Title: "Closer", Artists: []string{"Tom Penny & The Heartmakers Tribute Band"}, Seconds: 200}
+	if s := Score(want, have); s >= Accept {
+		t.Errorf("a tribute band with a longer name counts as the artist: %.2f", s)
 	}
 }

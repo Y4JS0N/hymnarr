@@ -127,6 +127,9 @@ type Syncer struct {
 	// can still take the mark out of a file and keep it.
 	TakeOver bool
 
+	// Album lists all songs of the album a song is on, or none. It may be nil.
+	Album func(t spotify.Track) []spotify.Track
+
 	past past
 }
 
@@ -166,6 +169,14 @@ func rests(kind string) time.Duration {
 	return 30 * 24 * time.Hour
 }
 
+// old says whether a version that did not keep the ids of albums read the list,
+// and a song that still waits may need its album.
+func (l *List) old() bool {
+	return slices.ContainsFunc(l.Songs, func(x *Song) bool {
+		return x.Link == "" && x.Album != "" && x.AlbumID == "" && !x.Left && !x.Named && (x.State == "" || x.State == Failed || x.State == NoMatch)
+	})
+}
+
 // Run reads every source, finds what is already in the library and downloads
 // the rest.
 func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
@@ -187,7 +198,7 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 		}
 		// Below zero the clock was set back since, and nothing would be read
 		// until it caught up.
-		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
+		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) && !l.old() || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
 			continue
 		}
 		if id := upload.Single(src.Link); id != "" {
@@ -210,8 +221,8 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 			if ctx.Err() != nil { // stopped from outside, which is not the link's fault
 				return c, ctx.Err()
 			}
-			if l.Error = err.Error(); errors.Is(err, upload.ErrRefused) && !onYouTube(src.Link) {
-				l.Error = "the site refuses this internet address for now"
+			if l.Error = err.Error(); errors.Is(err, upload.ErrSite) || errors.Is(err, upload.ErrRefused) && !onYouTube(src.Link) {
+				l.Error = upload.ErrSite.Error()
 			}
 			c.Unread++
 			refused = refused || errors.Is(err, upload.ErrRefused) && onYouTube(src.Link)
@@ -393,9 +404,10 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		}
 		c.Songs++
 		if first := done[x.ID]; first != nil {
-			left := x.Left
+			left, album := x.Left, x.AlbumID
 			*x = *first
-			x.Left = left
+			// The first list may be a dead one that never learns the album.
+			x.Left, x.AlbumID = left, cmp.Or(x.AlbumID, album)
 			c.count(x)
 			continue
 		}
@@ -607,7 +619,7 @@ func (s *Syncer) get(ctx context.Context, x *Song) error {
 // beside are the other songs of the same album on any list. An album that came
 // out twice under one name has two dates.
 func (s *Syncer) beside(x *Song) (out []spotify.Track) {
-	if x.Link != "" || x.Album == "" || x.Number <= 0 {
+	if x.Link != "" || x.Album == "" || x.Number <= 0 || len(x.Artists) == 0 {
 		return nil
 	}
 	seen := map[string]bool{x.ID: true}

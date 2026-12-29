@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -175,5 +177,34 @@ func TestPollGoesOnAfterErrors(t *testing.T) {
 	(&plugin{target: s.URL, token: "key", http: s.Client()}).poll(ctx)
 	if asked != 3 {
 		t.Errorf("asked %d times", asked)
+	}
+}
+
+// The page translates messages by their exact words, so those must not change alone.
+func TestMessagesOfThePage(t *testing.T) {
+	var code strings.Builder
+	for _, dir := range []string{"internal", "cmd"} {
+		if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				b, _ := os.ReadFile(path)
+				code.Write(b)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	words, err := os.ReadFile("web/words.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := regexp.MustCompile(`(?m)^      '([^']+)': '`).FindAllStringSubmatch(string(words), -1)
+	if len(found) < 10 {
+		t.Fatalf("found only %d messages", len(found))
+	}
+	for _, m := range found {
+		if !strings.Contains(code.String(), `"`+m[1]+`"`) {
+			t.Errorf("nothing says %q any more", m[1])
+		}
 	}
 }
