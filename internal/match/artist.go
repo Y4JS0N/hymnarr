@@ -41,7 +41,7 @@ func read(parts ...string) text {
 	for _, at := range append(cuts, b.Len()) {
 		t.cut[at] = true
 	}
-	for _, end := range []string{"vevo", "official", "music", "topic"} {
+	for _, end := range []string{"vevo", "official", "oficial", "officiel", "ufficiale", "offiziell", "music", "topic"} {
 		if name, ok := strings.CutSuffix(t.s, end); ok {
 			t.cut[len(name)] = true
 		}
@@ -71,7 +71,7 @@ func (t text) count(name string) (n int) {
 var (
 	between = regexp.MustCompile(`(?i)\s*[,;/&+×]\s*|\s+(x|vs|and|und|feat|ft|featuring|with)\b\.?\s+`)
 	the     = regexp.MustCompile(`(?i)^the\s+`)
-	channel = regexp.MustCompile(`(?i)((\s+-)?\s+(tv|channel)|(\s+-)?\s*(vevo|official|music|topic))+$`)
+	channel = regexp.MustCompile(`(?i)((\s+-)?\s+(tv|channel)|(\s+-)?\s*(vevo|official|oficial|officiel|ufficiale|offiziell|music|topic))+$`)
 )
 
 // pieces are the names of all who are in one name, each also without what a

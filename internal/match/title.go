@@ -69,11 +69,14 @@ const other = "version"
 var named = regexp.MustCompile(`(?i)\bversion\b`)
 
 // kinds are the versions named anywhere in a text.
-func kinds(s string) []string { return find(s, versions) }
+func kinds(s string) []string { return find(translate(s, anywhere), versions) }
 
 // noteKinds are the versions named by a note.
-func noteKinds(s string) []string {
-	out := append(kinds(s), find(s, noted)...)
+func noteKinds(s string) []string { return kindsOf(English(s)) }
+
+// kindsOf are the versions named by a note in English.
+func kindsOf(s string) []string {
+	out := append(find(s, versions), find(s, noted)...)
 	if out == nil && named.MatchString(ordinary.ReplaceAllString(s, "")) {
 		out = []string{other}
 	}
@@ -101,7 +104,21 @@ func IsVersion(s string) bool { return !IsNoise(s) && noteKinds(s) != nil }
 
 // IsNoise says whether the text of a bracket says nothing about the song,
 // such as "Official Video".
-func IsNoise(s string) bool { return noise.MatchString(s) }
+func IsNoise(s string) bool { return isNoise(s) || written.MatchString(bare(s)) }
+
+// isNoise says the same of what stands behind a dash. In the other languages a
+// note on where the song is from may also name a version, as "Banda Sonora
+// Instrumental" does. The name of the film counts for nothing if it is quoted.
+func isNoise(s string) bool {
+	if noise.MatchString(s) {
+		return true
+	}
+	s = English(s)
+	rest := quoted.ReplaceAllString(s, " ")
+	return noise.MatchString(s) && kindsOf(rest) == nil && !slices.ContainsFunc(strings.Fields(strings.ToLower(rest)), mixed.MatchString)
+}
+
+var quoted = regexp.MustCompile(`["“„«][^"“”»]*["“”»]?|(^|\s)['‘][^'’‘]*['’]`)
 
 // parsed is a title split into the song's name and what makes it a version.
 type parsed struct {
@@ -109,7 +126,7 @@ type parsed struct {
 	name      string     // folded name without features, noise and version notes
 	full      string     // folded whole title without features and noise
 	versions  []string   // sorted kinds
-	note      string     // folded text of the version notes, "dstrct7remix"
+	note      string     // folded text of the version notes in English, "dstrct7remix"
 	who       string     // folded note without the words of its kind, "dstrct7"
 	kind      string     // folded note without "version" and the like
 	words     []string   // folded words, together the name
@@ -137,7 +154,7 @@ func parse(title string, artists []string) *parsed {
 	keep := parts[:1]
 	for _, p := range parts[1:] {
 		// "Airplanes - B.o.B" only repeats who made it.
-		if t := trim(p); !noise.MatchString(t) && !guest.MatchString(t) && !slices.Contains(artists, Fold(t)) && !note(t) {
+		if t := trim(p); !isNoise(t) && !guest.MatchString(t) && !slices.Contains(artists, Fold(t)) && !note(t) {
 			keep = append(keep, p)
 		}
 	}
@@ -166,10 +183,11 @@ func parse(title string, artists []string) *parsed {
 	}
 	p.respell(name)
 	all := strings.Join(notes, " ")
+	p.full = p.name + Fold(all)
+	all = English(all)
 	p.note = Fold(all)
 	p.who = Fold(common.ReplaceAllString(all, " "))
 	p.kind = Fold(vague.ReplaceAllString(all, " "))
-	p.full = p.name + p.note
 	p.versions = append(kinds(title), found...)
 	slices.Sort(p.versions)
 	p.versions = slices.Compact(p.versions)
@@ -182,10 +200,10 @@ func (p *parsed) respell(name string) {
 }
 
 // common are the words of a version note that do not tell whose it is.
-var common = regexp.MustCompile(`(?i)\b(and|the|dj|sped|speed|up|nightcore|slowed|reverb|live|at|from|in|on|acoustic|instrumental|karaoke|8d|audio|cover|hardstyle|techno|radio|edit|mix|version|extended|remix|rmx|bootleg|mashup|flip|rework|demo|piano|official|video|hd|hq|4k|(\d{4}\s+)?remaster(ed)?(\s+\d{4})?)\b`)
+var common = regexp.MustCompile(`(?i)\b(and|the|dj|sped|speed|up|nightcore|slowed|reverb|live|at|from|in|on|acoustic|instrumental|karaoke|8d|audio|cover|hardstyle|techno|radio|edit|mix|version|extended|remix|rmx|bootleg|mashup|flip|rework|demo|piano|official|video|oficial|officiel(le)?|ufficiale|offizielle[rs]?|clipe?|videoclipe?|hd|hq|4k|(\d{4}\s+)?remaster(ed)?(\s+\d{4})?)\b`)
 
 // vague are the words that come and go in a version note.
-var vague = regexp.MustCompile(`(?i)\b(version|edit|mix|audio|official|video|hd|hq|4k)\b`)
+var vague = regexp.MustCompile(`(?i)\b(version|edit|mix|audio|official|video|oficial|officiel(le)?|ufficiale|offizielle[rs]?|clipe?|videoclipe?|hd|hq|4k)\b`)
 
 // unpack takes the brackets out of a title, also brackets in brackets and one
 // that is never closed. What a bracket says about guests or the video goes,
@@ -200,7 +218,7 @@ func unpack(s string, note func(string) bool) string {
 		if guest.MatchString(in) {
 			return
 		}
-		if in = unpack(in, note); !noise.MatchString(trim(in)) && !note(trim(in)) {
+		if in = unpack(in, note); !IsNoise(trim(in)) && !note(trim(in)) {
 			out.WriteString(in + mark)
 		}
 	}

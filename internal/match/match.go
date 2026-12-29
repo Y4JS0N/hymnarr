@@ -124,7 +124,7 @@ func Prepare(s Song) Prepared {
 		// "Artist - Title", but not "Artist - Live" of a song called like the artist.
 		name, _, _ := strings.Cut(dash.Split(s.Title[at[1]:], 2)[0], "(")
 		if p.head != "" && slices.Contains(p.pieces, p.head) && noteKinds(s.Title[:at[0]]) == nil &&
-			Fold(name) != "" && !noise.MatchString(name) && noteKinds(name) == nil {
+			Fold(name) != "" && !noise.MatchString(name) && English(name) != "official video" && kindsOf(name) == nil {
 			p.title = tail
 		}
 	}
@@ -206,7 +206,7 @@ var (
 )
 
 func kindsIn(re *regexp.Regexp, artist string) (out []string) {
-	for _, m := range re.FindAllStringSubmatch(artist, -1) {
+	for _, m := range re.FindAllStringSubmatch(translate(artist, anywhere), -1) {
 		if strings.EqualFold(m[1], "tribute") {
 			out = append(out, "cover")
 		}
@@ -238,11 +238,11 @@ func (p *Prepared) addAct(artist string) {
 
 // newAct reads an act of these kinds and returns the other names in it.
 func newAct(artist string, kinds []string) (a act, rest []string) {
-	a = act{kinds: kinds, is: []string{foldName(artist)}, sure: surely.MatchString(artist) && !joined.MatchString(artist)}
+	a = act{kinds: kinds, is: []string{foldName(artist)}, sure: surely.MatchString(translate(artist, anywhere)) && !joined.MatchString(artist)}
 	var others []string
 	all := between.Split(artist, -1)
 	for _, one := range all {
-		if copies.MatchString(one) || channels.MatchString(one) {
+		if len(kindsIn(copies, one))+len(kindsIn(channels, one)) > 0 {
 			a.is, a.own = append(a.is, pieces(one)...), append(a.own, read(one))
 		} else {
 			rest, others = append(rest, pieces(one)...), append(others, one)
@@ -406,7 +406,7 @@ func (want *Prepared) reading(have *Prepared, off float64) (*parsed, float64) {
 		}
 		if name, ok := strings.CutSuffix(have.title.name, "with"+f); ok && name == w.name {
 			cut := *have.title
-			cut.name, cut.full = name, name+cut.note
+			cut.name, cut.full = name, name+strings.TrimPrefix(cut.full, cut.name)
 			h, title = &cut, 1
 		}
 	}
