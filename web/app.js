@@ -116,7 +116,7 @@ function expire() {
 // The helper may take minutes to answer, so a pressed button counts at once. If
 // the helper then refuses, the row comes back and the message names it.
 const FORESEEN = {
-  skip: { state: 'gone', offer: null }, bring: { state: '', asked: true }, retry: { state: '', error: '', asked: true },
+  skip: { state: 'gone', offer: null }, bring: { state: '', error: '', asked: true }, retry: { state: '', error: '', asked: true },
   pick: { state: '', error: '', offer: null, asked: true }, refuse: { state: '', error: '', offer: null }, right: { doubt: false },
 };
 function foreseen() {

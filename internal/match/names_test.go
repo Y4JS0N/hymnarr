@@ -1,6 +1,9 @@
 package match
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Names that are easily folded too far, or not far enough. The lengths are
 // unknown, the same, and ten seconds apart.
@@ -198,12 +201,36 @@ func TestActsNamedAfterTheArtist(t *testing.T) {
 		{{Title: "Closer", Artists: []string{"Cover Drive"}, Seconds: 200}, {Title: "Closer", Artists: []string{"CoverDriveVEVO"}, Seconds: 201}},
 		{{Title: "Closer", Artists: []string{"Cover Drive"}, Seconds: 200}, {Title: "Cover Drive - Closer (Official Video)", Artists: []string{"Some Label"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"Marla", "Cover Drive"}, Seconds: 200}, {Title: "Marla - Closer", Artists: []string{"Some Label"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla & Cover Drive"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla & Cover Drive"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla & Cover Drive"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla", "Cover Drive"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Simon & Garth"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Simon & Garth", "Cover Drive"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Simon & Garth"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Simon & Garth & Cover Drive"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"The Cover Girls"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Cover Girls"}, Seconds: 201}},
 		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer (Tribute to Paul)", Artists: []string{"Marla"}, Seconds: 200}},
 		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla - Tribute (Official Video)", Artists: []string{"MarlaVEVO"}, Seconds: 201}},
 	} {
 		if s := Score(c[0], c[1]); s < Accept {
 			t.Errorf("%v and %v: %.2f", c[0], c[1], s)
+		}
+	}
+}
+
+// A sign in the artist's name does not hide that an act is named after it.
+func TestActsNamedAfterTwo(t *testing.T) {
+	for _, artist := range []string{"Simon & Garth", "Earth, Rain & Sky", "Flora + The Mill", "Tyra, the Maker"} {
+		want := Song{Title: "Closer", Artists: []string{artist}, Seconds: 200}
+		for _, act := range []string{artist + " Tribute Band", "Piano Tribute to " + artist, artist + " Covers", strings.ReplaceAll(artist, "&", "and") + " Tribute"} {
+			have := Song{Title: "Closer", Artists: []string{act}, Seconds: 200}
+			if s := Score(want, have); s >= Accept {
+				t.Errorf("%s counts as %s: %.2f", act, artist, s)
+			}
+			if s := Score(have, want); s >= Accept {
+				t.Errorf("%s counts as %s: %.2f", artist, act, s)
+			}
+			if s := Score(have, have); s < Accept {
+				t.Errorf("%s is not itself: %.2f", act, s)
+			}
 		}
 	}
 }

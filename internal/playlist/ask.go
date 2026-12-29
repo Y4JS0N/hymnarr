@@ -91,7 +91,7 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 		if x.State != Gone {
 			return false, errors.New("this song was not removed")
 		}
-		x.Want, x.State, x.Tries, x.Next, again = true, "", 0, time.Time{}, true
+		x.Want, x.State, x.Error, x.Tries, x.Next, again = true, "", "", 0, time.Time{}, true
 	case Retry:
 		if x.State != Failed && x.State != NoMatch {
 			return false, errors.New("this song is not waiting for another try")

@@ -91,9 +91,10 @@ type Prepared struct {
 	codes   []string // the ISRCs, tidied up
 	makes   []string // the kinds of version a channel is called after
 	acts    []act
-	names   text // all artists
-	line    text // the whole title
-	called  text // the song's name alone
+	rest    []string // the names of all artists that are no such act
+	names   text     // all artists
+	line    text     // the whole title
+	called  text     // the song's name alone
 }
 
 func Prepare(s Song) Prepared {
@@ -103,9 +104,7 @@ func Prepare(s Song) Prepared {
 		p.artists = append(p.artists, foldName(a))
 		p.pieces = append(p.pieces, pieces(a)...)
 		p.makes = append(p.makes, kindsIn(channels, a)...)
-		if k := kindsIn(copies, a); k != nil {
-			p.acts = append(p.acts, act{k, pieces(a), read(a)})
-		}
+		p.addAct(a)
 	}
 	p.makes = all(p.makes, nil)
 	p.title = parse(s.Title, p.artists)
@@ -196,9 +195,44 @@ func kindsIn(re *regexp.Regexp, artist string) (out []string) {
 
 // act is an artist whose name may say that it copies another one.
 type act struct {
-	kinds  []string
-	pieces []string
-	name   text
+	kinds []string
+	is    []string // the names of the act itself, "Cover Drive" in "Marla & Cover Drive"
+	own   []text   // each of them alone
+	name  text     // the whole, without signs such as "&"
+	other text     // the same without the act's own names
+}
+
+// addAct sorts the names in an artist into those of acts and of others.
+func (p *Prepared) addAct(artist string) {
+	k := kindsIn(copies, artist)
+	if k == nil {
+		p.rest = append(p.rest, pieces(artist)...)
+		return
+	}
+	a := act{kinds: k, is: []string{foldName(artist)}}
+	var others []string
+	all := between.Split(artist, -1)
+	for _, one := range all {
+		if copies.MatchString(one) {
+			a.is, a.own = append(a.is, pieces(one)...), append(a.own, read(one))
+		} else {
+			p.rest, others = append(p.rest, pieces(one)...), append(others, one)
+		}
+	}
+	a.name, a.other = read(all...), read(others...)
+	p.acts = append(p.acts, a)
+}
+
+// copies says whether the act is named after an artist of the song. "Marla &
+// Cover Drive" are two artists, but "Simon & Garfunkel Tribute Band" is one act.
+func (a *act) copies(other *Prepared) bool {
+	return slices.ContainsFunc(other.Artists, func(n string) bool {
+		n = read(between.Split(n, -1)...).s
+		return a.name.count(n) > a.other.count(n)
+	}) ||
+		slices.ContainsFunc(a.own, func(t text) bool {
+			return slices.ContainsFunc(other.pieces, func(n string) bool { return t.count(n) > 0 })
+		})
 }
 
 // made are the kinds of version the artists of p stand for, next to the song
@@ -216,10 +250,7 @@ func (p *Prepared) made(other *Prepared, titled bool) []string {
 	}
 	out := slices.Clone(p.makes)
 	for _, a := range p.acts {
-		if shared(a.pieces) { // the act is an artist of both
-			continue
-		}
-		if !shared(p.pieces) || slices.ContainsFunc(other.artists, func(n string) bool { return a.name.count(n) > 0 }) {
+		if !shared(a.is) && (a.copies(other) || !shared(p.rest)) { // else the act is an artist of both
 			out = append(out, a.kinds...)
 		}
 	}
