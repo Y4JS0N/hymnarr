@@ -439,6 +439,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			return ctx.Err()
 		}
 		if wait {
+			tries-- // nothing was loaded, so others get their turn
 			x.State, x.Error = "", closed
 			s.Say("waits: %s: %s", x.name(), closed)
 		} else if err == nil {

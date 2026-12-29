@@ -130,3 +130,22 @@ func TestAPickedUploadIsNotHeldByTheOldArtist(t *testing.T) {
 		t.Errorf("then asked for %q: %+v", asked, c)
 	}
 }
+
+func TestLookedUpSongsDoNotUseUpTheLimit(t *testing.T) {
+	l := newLab(t)
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "A")); err != nil {
+		t.Fatal(err)
+	}
+	artist := map[string]string{"x": "Other", "y": "Other"}
+	for i := range 20 {
+		id := string(rune('a' + i))
+		artist[id] = "A"
+		l.site.songs = append(l.site.songs, sounds(id))
+	}
+	l.site.songs = append(l.site.songs, sounds("x"), sounds("y"))
+	l.Remote, l.Limit = named{l.site, artist}, 4
+	if asked, c := l.run(t, nil); asked != "a b x y" || c.Here != 2 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}

@@ -179,6 +179,10 @@ func TestActsNamedAfterTheArtist(t *testing.T) {
 		if both.Artists = []string{"Marla", act}; Score(want, both) >= Accept {
 			t.Errorf("Marla and %s count as Marla", act)
 		}
+		titled := Song{Title: "Marla - Closer", Artists: []string{"Piano Tribute Players"}, Seconds: 200}
+		if Score(want, titled) >= Accept {
+			t.Error("a tribute act that names Marla in the title counts as Marla")
+		}
 		if Score(have, want) >= Accept {
 			t.Errorf("Marla counts as %s", act)
 		}
@@ -192,6 +196,8 @@ func TestActsNamedAfterTheArtist(t *testing.T) {
 		{{Title: "Closer", Artists: []string{"Marla", "Cover Drive"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla", "Cover Drive"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"Cover Drive"}, Seconds: 200}, {Title: "Closer", Artists: []string{"CoverDriveVEVO"}, Seconds: 201}},
+		{{Title: "Closer", Artists: []string{"Cover Drive"}, Seconds: 200}, {Title: "Cover Drive - Closer (Official Video)", Artists: []string{"Some Label"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla", "Cover Drive"}, Seconds: 200}, {Title: "Marla - Closer", Artists: []string{"Some Label"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"The Cover Girls"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Cover Girls"}, Seconds: 201}},
 		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer (Tribute to Paul)", Artists: []string{"Marla"}, Seconds: 200}},
 		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla - Tribute (Official Video)", Artists: []string{"MarlaVEVO"}, Seconds: 201}},

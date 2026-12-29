@@ -156,7 +156,7 @@ func (want *Prepared) score(have *Prepared) float64 {
 		s = min(s, 0.6)
 	}
 	// "Adele Karaoke" does not say in each title that Adele is not singing.
-	if a, b := want.made(have), have.made(want); !slices.Equal(a, b) && !slices.Equal(all(w.versions, a), all(h.versions, b)) {
+	if a, b := want.made(have, true), have.made(want, false); !slices.Equal(a, b) && !slices.Equal(all(w.versions, a), all(h.versions, b)) {
 		s = min(s, 0.6)
 	}
 	// "Kings of Leon" are not Leon, and any album may have an "Intro". Only the
@@ -203,13 +203,16 @@ type act struct {
 
 // made are the kinds of version the artists of p stand for, next to the song
 // of other. An act counts when it is named after an artist of the other song,
-// or when nobody else on this one is an artist of it.
-func (p *Prepared) made(other *Prepared) []string {
+// or when nobody else on this one is an artist of it. With titled set, the
+// title of the other song may name its artists too, as uploads by a label do.
+func (p *Prepared) made(other *Prepared, titled bool) []string {
 	if len(p.acts) == 0 {
 		return p.makes
 	}
 	shared := func(names []string) bool {
-		return slices.ContainsFunc(names, func(n string) bool { return slices.Contains(other.pieces, n) })
+		return slices.ContainsFunc(names, func(n string) bool {
+			return slices.Contains(other.pieces, n) || titled && (other.head == n || other.line.count(n) > 0)
+		})
 	}
 	out := slices.Clone(p.makes)
 	for _, a := range p.acts {
@@ -361,7 +364,7 @@ func (want Prepared) SameVersion(have Prepared) (alike float64, ok bool) {
 	w := want.title
 	h, _ := want.reading(&have, 0)
 	artist, _ := artistScore(&want, &have)
-	ok = artist >= 0.9 && w.number == h.number && slices.Equal(want.made(&have), have.made(&want)) &&
+	ok = artist >= 0.9 && w.number == h.number && slices.Equal(want.made(&have, true), have.made(&want, false)) &&
 		slices.Equal(w.versions, h.versions) && !otherNote(w, h, 0)
 	return ratio(w.name, h.name), ok
 }
