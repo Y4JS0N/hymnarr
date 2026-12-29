@@ -1,6 +1,7 @@
 package playlist
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -318,5 +319,37 @@ func TestAThrownOutSongIsNotWaitedFor(t *testing.T) {
 	x.Soon = true
 	if asked, c := known.run(t, nil); asked != "" || c.Gone != 1 || known.State.Waits() {
 		t.Errorf("known by its recording: asked for %q, %+v, %+v", asked, c, x)
+	}
+}
+
+// Dropping one link meanwhile must not lose the song for another one.
+func TestALinkDroppedWhileItsSongIsLookedFor(t *testing.T) {
+	const a, b = "https://open.spotify.com/playlist/0123456789abcdefABCDEF", "https://open.spotify.com/playlist/ABCDEF0123456789abcdef"
+	x := song("a", "Uno")
+	x.ISRC = "AABBB2600001"
+	l := newLab(t, x)
+	f := file("Band/Eins.mp3", "Eins")
+	f.Recording = "one"
+	l.Library = library.New([]library.File{f})
+	l.brainz(brainz.Recording{ID: "one"}, nil)
+	both := []Source{{Link: a}, {Link: b}}
+	if _, err := l.Run(context.Background(), both); err != nil {
+		t.Fatal(err)
+	}
+	f.Path, f.Recording = "Band/Eins.flac", "two"
+	l.Library = library.New([]library.File{f})
+	l.brainz(brainz.Recording{ID: "two"}, nil)
+	l.Between = func(doing string) bool {
+		if strings.HasPrefix(doing, "look for ") {
+			l.Between = nil
+			l.do(t, Ask{Do: Drop, Link: a}, false)
+		}
+		return false
+	}
+	if _, err := l.Run(context.Background(), both); err != nil {
+		t.Fatal(err)
+	}
+	if x := l.State.Lists[1].Songs[0]; l.Between != nil || x.State != Here || x.Path != f.Path {
+		t.Errorf("on the other list: %+v", x)
 	}
 }

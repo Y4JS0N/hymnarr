@@ -442,7 +442,11 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 				return ErrStopped
 			}
 			// Notes were read, so a person may want it back or have dropped the link.
-			if s.lost(x) && (!e.list.Off || x.kept()) {
+			if e.list.Off && !x.kept() { // another playlist may still have it
+				c.count(x)
+				continue
+			}
+			if s.lost(x) {
 				s.lookFor(x)
 			}
 			now = due(x, e.list)
