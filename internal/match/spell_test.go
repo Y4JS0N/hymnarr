@@ -69,6 +69,8 @@ func TestSpelling(t *testing.T) {
 		{"Thinkin Bout You", "Thinking About You", always},
 		{"St. Rivers' Fire", "Saint Rivers' Fire", always},
 		{"River St.", "River Saint", never},
+		{"River St", "River St 4K", always},
+		{"River St", "River St. Official Video", sameLength},
 		{"Ooh La La", "Oh La La", always},
 		{"Ooh La La", "Ooh La", never},
 		{"Crazy in Luv", "Crazy in Love", always},

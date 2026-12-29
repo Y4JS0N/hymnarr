@@ -142,7 +142,7 @@ func spellOne(name string) (s spelling) {
 		} else if w == "&" || w == "+" {
 			continue
 		}
-		if w == "st" && i < len(found)-1 { // at the end it is a street
+		if w == "st" && slices.ContainsFunc(found[i+1:], func(w string) bool { return !about.MatchString(w) }) { // at the end it is a street
 			w = "saint"
 		}
 		if ooh.MatchString(w) {
