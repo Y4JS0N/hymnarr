@@ -193,19 +193,21 @@ func (s *Syncer) lookAgain(x *Song, asked bool) {
 
 // file moves a download to its place in the library. What cannot be filed now
 // stays in the inbox until the next run.
-func (s *Syncer) file(x *Song) {
+// It returns why the song is still in the inbox.
+func (s *Syncer) file(x *Song) error {
 	if s.Shelf == nil || s.Dry {
-		return
+		return nil
 	}
 	path, err := s.Shelf.Put(x.Path, x.Track, s.Library)
 	if err != nil {
 		x.Error = err.Error()
 		s.Say("%s stays in the inbox: %v", x.Path, err)
-		return
+		return err
 	}
 	x.State, x.Path, x.Error, x.Filed = Here, path, "", s.Now()
 	s.fetched(x)
 	s.Say("filed %s", path)
+	return nil
 }
 
 // waiting says whether a download is in the inbox. While the inbox itself cannot

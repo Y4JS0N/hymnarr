@@ -123,6 +123,9 @@ func TestVersionChannels(t *testing.T) {
 		{"Karaoke - The Someones - Closer", "Karaoke Channel"},
 		{"Instrumental - The Someones - Closer", "Instrumental Music"},
 		{"Nightcore - The Someones - Closer", "Nightcore Music"},
+		{"Closer", "The Someones Karaoke"},
+		{"Closer", "Karaoke The Someones"},
+		{"Closer", "The Someones Nightcore"},
 	} {
 		s := Score(Song{Title: "Closer", Artists: []string{"The Someones"}, Seconds: 200}, Song{Title: c.title, Artists: []string{c.channel}, Seconds: 200})
 		if s >= Accept {
@@ -139,5 +142,13 @@ func TestPartOfAName(t *testing.T) {
 	}
 	if s := Score(want, Song{Title: "Marlo - Closer", Artists: []string{"Kings of Marlo"}, Seconds: 210}); s < Accept {
 		t.Errorf("the title says it: %.2f", s)
+	}
+}
+
+// A song by such a channel is still the same song as itself.
+func TestVersionChannelItself(t *testing.T) {
+	a := Song{Title: "Closer", Artists: []string{"Someones Karaoke"}, Seconds: 200}
+	if s := Score(a, a); s < Accept {
+		t.Errorf("%.2f", s)
 	}
 }

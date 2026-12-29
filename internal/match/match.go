@@ -89,6 +89,7 @@ type Prepared struct {
 	artists []string
 	pieces  []string // the names in artists such as "A & B" or "AdeleVEVO"
 	codes   []string // the ISRCs, tidied up
+	makes   []string // the kinds of version a channel is called after
 	names   text     // all artists
 	line    text     // the whole title
 	called  text     // the song's name alone
@@ -100,7 +101,10 @@ func Prepare(s Song) Prepared {
 	for _, a := range s.Artists {
 		p.artists = append(p.artists, foldName(a))
 		p.pieces = append(p.pieces, pieces(a)...)
+		p.makes = append(p.makes, kinds(strings.Join(channels.FindAllString(a, -1), " "))...)
 	}
+	slices.Sort(p.makes)
+	p.makes = slices.Compact(p.makes)
 	p.title = parse(s.Title, p.artists)
 	if Fold(p.title.called) == "" {
 		p.raw = p.title.full // a guest must not be all that is compared
@@ -148,6 +152,10 @@ func (want *Prepared) score(have *Prepared) float64 {
 	if w.full != h.full && (!slices.Equal(w.versions, h.versions) || otherNote(w, h, off)) {
 		s = min(s, 0.6)
 	}
+	// "Adele Karaoke" does not say in each title that Adele is not singing.
+	if !slices.Equal(want.makes, have.makes) {
+		s = min(s, 0.6)
+	}
 	// "Kings of Leon" are not Leon, and any album may have an "Intro". Only the
 	// length can tell.
 	if off > 5 && !math.IsInf(off, 1) && (!sure || everywhere.MatchString(w.name)) {
@@ -165,6 +173,10 @@ func (want *Prepared) score(have *Prepared) float64 {
 
 // everywhere are the names one artist gives to many songs.
 var everywhere = regexp.MustCompile(`^(intro|outro|interlude|intermission|skit|prelude|prolog(ue)?|epilog(ue)?|untitled|freestyle)$`)
+
+// channels are the versions that whole channels make, often under the plain
+// name of the song.
+var channels = regexp.MustCompile(`(?i)\b(karaoke|instrumental|nightcore)s?\b`)
 
 // gap is how many seconds the lengths differ, and endless if one is unknown.
 func gap(a, b *Prepared) float64 {

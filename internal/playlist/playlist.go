@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -223,6 +224,24 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 	return c, errors.Join(err, s.Save())
 }
 
+const youTube = "youtube.com"
+
+// locked are the errors of songs a site sells or has lost. They say nothing
+// about whether it still answers.
+var locked = regexp.MustCompile(`DRM protected|Requested format is not available|HTTP Error 404`)
+
+// site is where the song is loaded from. What has no link is looked for on YouTube.
+func (x *Song) site() string {
+	switch {
+	case x.Link == "" || onYouTube(x.Link) || x.Pick != "":
+		return youTube
+	case strings.HasPrefix(x.Link, "https://api-v2.soundcloud.com/"):
+		return "soundcloud.com"
+	}
+	host, _, _ := strings.Cut(strings.TrimPrefix(x.Link, "https://"), "/")
+	return host
+}
+
 func onYouTube(link string) bool { return strings.HasPrefix(link, "https://www.youtube.com/") }
 
 func (s *Syncer) list(src Source) *List {
@@ -292,12 +311,13 @@ func (l *List) merge(songs []upload.Track, part bool) {
 func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop error) error {
 	s.recall()
 	done := map[string]*Song{} // the same song on two playlists is one song
-	bad, unfiled, tries := 0, 0, 0
+	unfiled, tries := 0, 0
+	bad := map[string]int{}                      // failures in a row by site
 	stuck := map[string]int{}                    // songs by artist that could not be filed
 	shut := map[*List]int{}                      // the same by list, for uploads
 	others := errors.Is(stop, upload.ErrRefused) // only YouTube refuses
 	open := func(x *Song) bool {
-		return stop == nil || others && x.Link != "" && !onYouTube(x.Link) && x.Pick == ""
+		return bad[x.site()] < inARow && (stop == nil || others && x.site() != youTube)
 	}
 	// loose says whether the song's folder is not known to be closed. The artist of
 	// an upload may show only once it is loaded, so its list counts as well.
@@ -308,7 +328,8 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		if s.Shelf == nil || s.Dry || unfiled == inARow {
 			return
 		}
-		if s.file(x); x.State != Got {
+		err := s.file(x)
+		if x.State != Got {
 			unfiled = 0
 			return
 		}
@@ -317,6 +338,9 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		}
 		// One folder nobody can write to must not keep all other artists out.
 		if stuck[x.folder()]++; stuck[x.folder()] > 1 {
+			return
+		}
+		if s.Shelf.Alone(err) {
 			return
 		}
 		if unfiled++; unfiled == inARow {
@@ -375,7 +399,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			continue
 		}
 		tries++
-		before, asked := *x, x.Want || x.Pick != ""
+		before, asked, site := *x, x.Want || x.Pick != "", x.site()
 		err := s.get(ctx, x)
 		if err != nil && ctx.Err() != nil {
 			*x = before // it did not fail, it was stopped
@@ -392,11 +416,13 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		c.count(x)
 		switch {
 		case err == nil:
-			bad = 0
+			bad[site] = 0
 		case x.State == NoMatch:
 			s.Say("no match for %s", x.name())
+		case site != youTube && locked.MatchString(err.Error()):
+			s.Say("cannot be had: %s: %v", x.name(), err)
 		default:
-			bad++
+			bad[site]++
 			s.Say("failed %s: %v", x.name(), err)
 		}
 		if saved := s.Save(); saved != nil {
@@ -406,10 +432,15 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			return ctx.Err()
 		}
 		if errors.Is(err, upload.ErrRefused) {
-			others = stop == nil && (x.Link == "" || onYouTube(x.Link) || x.Pick != "")
+			others = stop == nil && site == youTube
 			stop = err
-		} else if bad == inARow {
-			stop, others = ErrBlocked, false
+		}
+	}
+	if stop == nil {
+		for _, n := range bad {
+			if n >= inARow {
+				return ErrBlocked
+			}
 		}
 	}
 	return stop

@@ -162,7 +162,8 @@ func ytdlp(work, link string) []string {
 		"--downloader", "native", "--downloader-args", "ffmpeg_i:-protocol_whitelist file,pipe",
 		// Live streams always go to ffmpeg, and have no end.
 		"--match-filters", "!is_live & live_status!=?is_upcoming & live_status!=?post_live",
-		"-f", "bestaudio[acodec=opus]/bestaudio", "-x", "--audio-format", "opus", "--write-info-json",
+		// SoundCloud gives the first 30 seconds of a song it wants money for.
+		"-f", "bestaudio[acodec=opus][format_id!*=preview]/bestaudio[format_id!*=preview]", "-x", "--audio-format", "opus", "--write-info-json",
 		"-o", filepath.Join(work, "song.%(ext)s"), "--", link}
 }
 

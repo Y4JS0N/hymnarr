@@ -543,3 +543,90 @@ func TestWaitingDownloadsAreFiledFirst(t *testing.T) {
 		t.Errorf("asked for %q: %+v", asked, c)
 	}
 }
+
+func sounds(id string) upload.Track {
+	return upload.Track{Track: spotify.Track{ID: id}, Link: "https://soundcloud.com/x/" + id, Upload: id}
+}
+
+func TestASetOfLockedSongsDoesNotStopOthers(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f g h") {
+		l.site.songs = append(l.site.songs, sounds(id))
+		l.site.fail[id] = errors.New("ERROR: [soundcloud] 1: This video is DRM protected")
+	}
+	l.site.songs = append(l.site.songs, song("x", "One"))
+	if asked, c := l.run(t, nil); asked != "a b c d e f g h x" || c.Got != 1 || c.Failed != 8 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+func TestOneSiteThatFailsDoesNotStopTheOthers(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f g h") {
+		l.site.songs = append(l.site.songs, sounds(id))
+		l.site.fail[id] = errors.New("offline")
+	}
+	l.site.songs = append(l.site.songs, song("x", "One"))
+	if asked, c := l.run(t, ErrBlocked); asked != "a b c d e x" || c.Got != 1 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+func TestLinkedArtistFoldersDoNotStopTheOthers(t *testing.T) {
+	l := newLab(t)
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	for _, id := range strings.Fields("a b c d e f") {
+		x := song(id, "Song "+id)
+		x.Artists = []string{"Band " + id}
+		l.site.songs = append(l.site.songs, x)
+		if err := os.Symlink(t.TempDir(), filepath.Join(root, "Band "+id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := song("x", "Elsewhere")
+	other.Artists = []string{"Other"}
+	l.site.songs = append(l.site.songs, other)
+	if asked, c := l.run(t, nil); asked != "a b c d e f x" || c.Here != 1 || c.Got != 6 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	other.ID, other.Title = "y", "Another"
+	l.site.songs = append(l.site.songs, other)
+	if asked, c := l.run(t, nil); asked != "y" || c.Here != 2 {
+		t.Errorf("then asked for %q: %+v", asked, c)
+	}
+}
+
+func TestLockedArtistFoldersDoNotStopTheOthers(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("nothing is locked for root")
+	}
+	l := newLab(t)
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	for _, id := range strings.Fields("a b c d e f") {
+		x := song(id, "Song "+id)
+		x.Artists = []string{"Band " + id}
+		l.site.songs = append(l.site.songs, x)
+		if err := os.Mkdir(filepath.Join(root, "Band "+id), 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := song("x", "Elsewhere")
+	other.Artists = []string{"Other"}
+	l.site.songs = append(l.site.songs, other)
+	if asked, c := l.run(t, nil); asked != "a b c d e f x" || c.Here != 1 || c.Got != 6 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	// With the whole library locked, nothing more is loaded.
+	for i, id := range strings.Fields("g h i j k l") {
+		x := song(id, "Song "+id)
+		x.Artists = []string{"Group " + id}
+		l.site.songs = append(l.site.songs[:7+i], x)
+	}
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(root, 0o755)
+	if asked, _ := l.run(t, ErrUnfiled); asked != "" {
+		t.Errorf("asked for %q with a locked library", asked)
+	}
+}

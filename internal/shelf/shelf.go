@@ -58,6 +58,19 @@ func (s *Shelf) noLink(at string) error {
 	return nil
 }
 
+// Alone says whether an error of Put lies with one folder, while others can still
+// be written to.
+func (s *Shelf) Alone(err error) bool {
+	if errors.Is(err, ErrLink) {
+		return true
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		return false
+	}
+	probe, err := os.MkdirTemp(s.Root, ".new-")
+	return err == nil && os.Remove(probe) == nil
+}
+
 // Put moves name from the inbox to its place in the library and tells lib.
 func (s *Shelf) Put(name string, t upload.Track, lib *library.Library) (string, error) {
 	f, _, err := s.put(name, t, lib, "")

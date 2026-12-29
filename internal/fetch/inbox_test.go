@@ -143,7 +143,7 @@ func TestCleanRemovesOnlyWhatIsOurs(t *testing.T) {
 
 func TestYtdlpArguments(t *testing.T) {
 	args := strings.Join(ytdlp("/work", "LINK"), "\n") + "\n"
-	for _, want := range []string{"--downloader\nnative\n", "--downloader-args\nffmpeg_i:-protocol_whitelist file,pipe\n", "--match-filters\n!is_live & ", "\n--\nLINK\n"} {
+	for _, want := range []string{"--downloader\nnative\n", "--downloader-args\nffmpeg_i:-protocol_whitelist file,pipe\n", "--match-filters\n!is_live & ", "/bestaudio[format_id!*=preview]\n", "\n--\nLINK\n"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("%q is missing", want)
 		}

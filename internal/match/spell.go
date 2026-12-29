@@ -51,8 +51,14 @@ var spellings = map[string]string{
 	"pt": "part", "vol": "volume", "&": "and", "+": "and", "n": "and", "und": "and", "u": "you",
 	"nite": "night", "tonite": "tonight", "thru": "through", "tho": "though", "til": "till", "okay": "ok",
 	"grey": "gray", "centre": "center", "theatre": "theater", "versus": "vs",
-	"mr": "mister", "ms": "miss", "prolog": "prologue", "epilog": "epilogue",
+	"mr": "mister", "sgt": "sergeant", "ms": "miss", "prolog": "prologue", "epilog": "epilogue",
 	"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9",
+}
+
+// spoken are two words that are often written as one.
+var spoken = map[string][2]string{
+	"wanna": {"want", "to"}, "gonna": {"going", "to"}, "gotta": {"got", "to"},
+	"lotta": {"lot", "of"}, "kinda": {"kind", "of"}, "outta": {"out", "of"},
 }
 
 // after "Part" these are numbers too.
@@ -104,6 +110,13 @@ func spellOne(name string) (s spelling) {
 		}
 		if to, ok := numbers[w]; ok && len(words) > 0 && counted.MatchString(words[len(words)-1]) {
 			w = to
+		}
+		if two, ok := spoken[w]; ok {
+			words = append(words, two[0])
+			w = two[1]
+		}
+		if n := len(w) - 3; n >= 2 && strings.HasSuffix(w, "ie") && w[n] == w[n-1] { // "Bennie"
+			w = w[:n+1] + "y"
 		}
 		if n := len(words) - 1; w == "right" && n >= 0 && words[n] == "all" {
 			words[n] = "alright"
