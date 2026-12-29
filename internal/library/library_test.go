@@ -365,6 +365,27 @@ func TestOnAlbumOfAnotherEdition(t *testing.T) {
 	}
 }
 
+// Two discs in one folder, without disc numbers in the files.
+func TestOnAlbumOfTwoDiscs(t *testing.T) {
+	var files []File
+	var first []match.Placed
+	for disc, names := range [][]string{{"Morning", "Candle", "Love Song", "Thunder", "Velvet"}, {"Compass", "Harbour", "Love Story", "Lantern", "Meadow"}} {
+		for i, n := range names {
+			seconds := float64(200 + 20*i + disc)
+			if disc == 0 {
+				first = append(first, match.Placed{Song: match.Song{Title: n, Artists: []string{"Band"}, Seconds: seconds}, Place: i + 1})
+			}
+			if n != "Love Song" {
+				files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: seconds})
+			}
+		}
+	}
+	beside := slices.Delete(slices.Clone(first), 2, 3)
+	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, first[2], beside, func() []match.Placed { return beside }); ok {
+		t.Errorf("%q counts as Love Song", at)
+	}
+}
+
 func TestPresent(t *testing.T) {
 	l := New([]File{{Path: "a"}, {Path: "b"}, {Path: "c"}})
 	l.Remove("a")

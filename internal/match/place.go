@@ -77,8 +77,11 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 	if i >= 0 {
 		return i, true
 	}
+	// Files of two discs without disc numbers have each number twice, and the
+	// one in this place may be of the other disc.
+	once := slices.Sorted(slices.Values(places))
 	i = slices.Index(places, want.Place+shift)
-	if i < 0 || taken[i] || want.Seconds <= 0 || math.Abs(want.Seconds-have[i].Seconds) > 2 {
+	if i < 0 || len(slices.Compact(once)) < len(places) || taken[i] || want.Seconds <= 0 || math.Abs(want.Seconds-have[i].Seconds) > 2 {
 		return -1, false
 	}
 	alike, ok := w.SameVersion(have[i])
