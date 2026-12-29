@@ -139,6 +139,12 @@ func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Art
 	if o.spotify == nil {
 		o.spotify = sp
 	}
+	g.Album = o.spotify.Album // it remembers the albums it read
+	s.Album = func(t spotify.Track) []spotify.Track {
+		// Without the list the song counts as not found, as with any unknown name.
+		all, _ := o.spotify.Album(ctx, t)
+		return all
+	}
 	deezer := &genre.Deezer{HTTP: g.HTTP}
 	g.Genres = func(ctx context.Context, t spotify.Track) []string {
 		var others []string

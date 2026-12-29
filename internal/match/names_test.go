@@ -214,6 +214,12 @@ func TestActsNamedAfterTheArtist(t *testing.T) {
 		{{Title: "Closer", Artists: []string{"The Cover Girls"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Cover Girls"}, Seconds: 201}},
 		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer (Tribute to Paul)", Artists: []string{"Marla"}, Seconds: 200}},
 		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla - Tribute (Official Video)", Artists: []string{"MarlaVEVO"}, Seconds: 201}},
+		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla Tribute - Official Video", Artists: []string{"Marla"}, Seconds: 200}},
+		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla \"Tribute\" - Official Video", Artists: []string{"MarlaVEVO"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla String Quartet"}, Seconds: 200}, {Title: "Marla String Quartet Tribute to Paul - Closer", Artists: []string{"Marla String Quartet"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla", "Paul Tribute Band"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla", "Paul Tribute Band"}, Seconds: 200}},
+		{{Title: "Closer", Artists: []string{"Marla", "The Cover Band"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}},
 	} {
 		if s := Score(c[0], c[1]); s < Accept {
 			t.Errorf("%v and %v: %.2f", c[0], c[1], s)

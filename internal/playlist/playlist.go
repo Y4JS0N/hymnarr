@@ -127,6 +127,9 @@ type Syncer struct {
 	// can still take the mark out of a file and keep it.
 	TakeOver bool
 
+	// Album lists all songs of the album a song is on, or none. It may be nil.
+	Album func(t spotify.Track) []spotify.Track
+
 	past past
 }
 

@@ -210,7 +210,7 @@ type act struct {
 	own   []text   // each of them alone
 	name  text     // the whole, without signs such as "&"
 	other text     // the same without the act's own names
-	sure  bool     // it is one act, as "Tom Petty & The Heartbreakers Tribute Band"
+	sure  bool     // it is one act with the names beside it, as "Tom Petty & The Heartbreakers Tribute Band"
 }
 
 // addAct sorts the names in an artist into those of acts and of others.
@@ -237,6 +237,7 @@ func newAct(artist string, kinds []string) (a act, rest []string) {
 		}
 	}
 	a.name, a.other = read(all...), read(others...)
+	a.sure = a.sure && len(others) > 0
 	return a, rest
 }
 
@@ -272,8 +273,9 @@ func (p *Prepared) made(other *Prepared, titled bool) []string {
 		}
 	}
 	for _, a := range p.titled {
-		// "Cover My Love - Live" by Love is a song, not an act.
-		if !shared(a.is) && a.is[0] != other.title.name && a.copies(other) {
+		// "Cover My Love - Live" by Love is a song, not an act, and so is
+		// "Love Tribute - Live" when Love uploads it.
+		if !shared(p.pieces) && !shared(a.is) && a.is[0] != other.title.name && a.copies(other) {
 			out = append(out, a.kinds...)
 		}
 	}

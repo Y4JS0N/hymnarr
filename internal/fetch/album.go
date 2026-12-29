@@ -64,25 +64,34 @@ func (p *Place) find(ctx context.Context, s Searcher, not []string) (Found, bool
 		if err != nil {
 			continue
 		}
-		if r, ok := inPlace(p.Song, beside, tracks); ok && !slices.Contains(not, r.ID) {
+		if r, ok := p.in(ctx, beside, tracks); ok && !slices.Contains(not, r.ID) {
 			return Found{r, 0.9}, true
 		}
 	}
 	return Found{}, false
 }
 
-// inPlace compares the track lists and returns the one in the song's place.
-func inPlace(want spotify.Track, beside []spotify.Track, tracks []ytmusic.Result) (ytmusic.Result, bool) {
+// in compares the track lists and returns the one in the song's place.
+func (p *Place) in(ctx context.Context, beside []spotify.Track, tracks []ytmusic.Result) (ytmusic.Result, bool) {
 	have, places := make([]match.Prepared, len(tracks)), make([]int, len(tracks))
 	for i, t := range tracks {
 		have[i] = match.Prepare(match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds})
 		places[i] = t.Place
 	}
-	placed := make([]match.Placed, len(beside))
-	for i, b := range beside {
-		placed[i] = match.Placed{Song: song(b), Place: b.Number}
+	placed := func(songs []spotify.Track) (out []match.Placed) {
+		for _, b := range songs {
+			out = append(out, match.Placed{Song: song(b), Place: b.Number})
+		}
+		return out
 	}
-	i := match.InPlace(match.Placed{Song: song(want), Place: want.Number}, placed, have, places)
+	whole := func() []match.Placed {
+		if p.All == nil {
+			return nil
+		}
+		all, _ := p.All(ctx, p.Song)
+		return placed(p.near(all))
+	}
+	i := match.InPlace(match.Placed{Song: song(p.Song), Place: p.Song.Number}, placed(beside), have, places, whole)
 	if i < 0 {
 		return ytmusic.Result{}, false
 	}

@@ -150,16 +150,24 @@ func (s *Syncer) look(x *Song) {
 
 // onAlbum looks for the song by its place among the other songs of its album.
 func (s *Syncer) onAlbum(x *Song) (string, bool) {
-	var beside []match.Placed
-	for _, t := range s.beside(x) {
-		if max(t.Disc, 1) == max(x.Disc, 1) && t.Number != x.Number {
-			beside = append(beside, placed(t))
+	near := func(songs []spotify.Track) (out []match.Placed) {
+		for _, t := range songs {
+			if max(t.Disc, 1) == max(x.Disc, 1) && t.Number != x.Number {
+				out = append(out, placed(t))
+			}
 		}
+		return out
 	}
+	beside := near(s.beside(x))
 	if len(beside) < 3 {
 		return "", false
 	}
-	return s.Library.OnAlbum(x.Album, cmp.Or(x.AlbumArtist, x.Artists[0]), x.Disc, placed(x.Track.Track), beside)
+	return s.Library.OnAlbum(x.Album, cmp.Or(x.AlbumArtist, x.Artists[0]), x.Disc, placed(x.Track.Track), beside, func() []match.Placed {
+		if s.Album == nil {
+			return nil
+		}
+		return near(s.Album(x.Track.Track))
+	})
 }
 
 func placed(t spotify.Track) match.Placed {

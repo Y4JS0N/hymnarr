@@ -112,8 +112,9 @@ type disc struct {
 }
 
 // OnAlbum finds a song by its place on the album, for a title that is written
-// in a way no rule knows. Beside are other songs on the same disc.
-func (l *Library) OnAlbum(album, by string, number int, want match.Placed, beside []match.Placed) (string, bool) {
+// in a way no rule knows. Beside are other songs on the same disc, and whole
+// returns all of them, see match.InPlace.
+func (l *Library) OnAlbum(album, by string, number int, want match.Placed, beside []match.Placed, whole func() []match.Placed) (string, bool) {
 	if len(beside) < 3 {
 		return "", false
 	}
@@ -134,7 +135,7 @@ func (l *Library) OnAlbum(album, by string, number int, want match.Placed, besid
 			}
 		}
 		// A file that was fetched for another song of Spotify is that one.
-		if i := match.InPlace(want, beside, have, places); i >= 0 && l.Files[at[i]].Spotify == "" {
+		if i := match.InPlace(want, beside, have, places, whole); i >= 0 && l.Files[at[i]].Spotify == "" {
 			return l.Files[at[i]].Path, true
 		}
 	}

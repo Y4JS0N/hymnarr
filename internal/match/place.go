@@ -15,8 +15,25 @@ type Placed struct {
 // the wanted song, or -1. It is for a song whose title is written in a way no
 // rule knows: when the other songs are all where they should be, the one in
 // this song's place with its length is this song. Songs of beside may be
-// missing from have, as a library need not hold the whole album.
-func InPlace(want Placed, beside []Placed, have []Prepared, places []int) int {
+// missing from have, as a library need not hold the whole album. Whole returns
+// all other songs of the disc, or nothing, and may be nil. It is asked only when
+// the name in the place is a different one: that may be a song of the album
+// which beside lacks, in the place it has on another edition.
+func InPlace(want Placed, beside []Placed, have []Prepared, places []int, whole func() []Placed) int {
+	i, named := inPlace(want, beside, have, places, false)
+	if i < 0 || named {
+		return i
+	}
+	if whole == nil {
+		return -1
+	}
+	i, _ = inPlace(want, whole(), have, places, true)
+	return i
+}
+
+// inPlace also says whether the name speaks for the song. With full set, beside
+// is the whole disc, of which have may hold a small part.
+func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full bool) (i int, named bool) {
 	// On a second disc, or behind a bonus song, all numbers are off by the same.
 	shifts, at := map[int]int{}, make([]int, len(beside))
 	taken := map[int]bool{}
@@ -45,36 +62,38 @@ func InPlace(want Placed, beside []Placed, have []Prepared, places []int) int {
 			against++
 		}
 	}
-	if agree < 3 || agree < 4*against || agree*2 < len(beside) {
-		return -1
+	if agree < 3 || agree < 4*against || !full && agree*2 < len(beside) {
+		return -1, false
 	}
 	// The album may have another order there. A song with the wanted name is the
 	// song, and if its length is wrong, the one in its place still is not.
-	w, named, best := Prepare(want.Song), -1, 0.0
-	for i := range have {
-		if s := w.score(&have[i]); !taken[i] && s >= Accept && s > best {
-			named, best = i, s
+	w, best := Prepare(want.Song), 0.0
+	i = -1
+	for j := range have {
+		if s := w.score(&have[j]); !taken[j] && s >= Accept && s > best {
+			i, best = j, s
 		}
 	}
-	if named >= 0 {
-		return named
+	if i >= 0 {
+		return i, true
 	}
-	i := slices.Index(places, want.Place+shift)
+	i = slices.Index(places, want.Place+shift)
 	if i < 0 || taken[i] || want.Seconds <= 0 || math.Abs(want.Seconds-have[i].Seconds) > 2 {
-		return -1
+		return -1, false
 	}
 	alike, ok := w.SameVersion(have[i])
 	for j := range have {
 		if other, _ := w.SameVersion(have[j]); j != i && other >= 0.85 && other > alike {
-			return -1
+			return -1, false
 		}
 	}
 	// Two editions may have different songs in one place. A name with nothing in
 	// common, as in another alphabet, needs most of the album to agree, and two
 	// codes that differ speak against it.
 	codes := len(w.codes) > 0 && len(have[i].codes) > 0
-	if !ok || alike < 0.5 && (against > 0 || agree*2 < len(have) || codes) {
-		return -1
+	named = alike >= 0.5
+	if !ok || !named && (against > 0 || agree*2 < len(have) || codes) {
+		return -1, false
 	}
-	return i
+	return i, named
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
 	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
@@ -166,6 +167,12 @@ func TestASongIsKnownByItsPlaceOnTheAlbum(t *testing.T) {
 	files[2].Title = "Schwanensee"
 	l := newLab(t, songs...)
 	l.Library = library.New(files)
+	l.Album = func(spotify.Track) (all []spotify.Track) {
+		for _, x := range songs {
+			all = append(all, x.Track)
+		}
+		return all
+	}
 	if asked, c := l.run(t, nil); asked != "" || c.Here != 5 {
 		t.Errorf("asked for %q: %+v", asked, c)
 	}

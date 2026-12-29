@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/Y4JS0N/hymnarr/internal/match"
@@ -73,15 +74,21 @@ func TestFindOnTheAlbum(t *testing.T) {
 		for i := range 4 { // a playlist holds other albums too
 			beside = append(beside, spotify.Track{Title: fmt.Sprint("Other ", i), Artists: band, Album: "Other", AlbumArtist: "Band", Number: 4 + i, Seconds: 150})
 		}
+		// The site sends the whole album.
+		full := append(slices.Clone(beside), want)
+		ask := func(context.Context, spotify.Track) ([]spotify.Track, error) { return full, nil }
+		if c.beside < 3 {
+			ask = nil
+		}
 		if c.change != nil {
 			tracks = c.change(tracks)
 		}
 		f := fake{"albums": {{Title: "Rivers (Karaoke Version)", Artists: band, Release: "sung"}, {Title: "Rivers (Deluxe Edition)", Artists: band, Release: "album"}}, "album": tracks}
-		got, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside, nil})
+		got, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside, ask})
 		if (err == nil && got.ID == "right") != c.found || err == nil && !c.found {
 			t.Errorf("%s: %+v %v", c.what, got, err)
 		}
-		if _, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside, nil}, "right"); err == nil {
+		if _, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside, ask}, "right"); err == nil {
 			t.Errorf("%s: a person had turned it down", c.what)
 		}
 	}
@@ -102,11 +109,20 @@ func TestFindAsksForTheAlbum(t *testing.T) {
 	want := match.Song{Title: "Swan Lake", Artists: band, Seconds: 203}
 	asked := 0
 	ask := func(context.Context, spotify.Track) ([]spotify.Track, error) { asked++; return all, nil }
-	if got, err := Find(context.Background(), f, want, &Place{all[2], all[:1], ask}); err != nil || got.ID != "Swan Lake" || asked != 1 {
+	if got, err := Find(context.Background(), f, want, &Place{all[2], all[:1], ask}); err != nil || got.ID != "Swan Lake" || asked != 2 {
 		t.Errorf("%+v %v, asked %d times", got, err, asked)
 	}
-	if got, err := Find(context.Background(), f, want, &Place{all[2], all, ask}); err != nil || got.ID != "Swan Lake" || asked != 1 {
+	if got, err := Find(context.Background(), f, want, &Place{all[2], all, ask}); err != nil || got.ID != "Swan Lake" || asked != 3 {
 		t.Errorf("with enough known: %+v %v, asked %d times", got, err, asked)
+	}
+	// A song the lists do not hold stands in this one's place on another edition.
+	tracks[2].Title, tracks[3].Title = "Thunder", "Compass"
+	if got, err := Find(context.Background(), f, want, &Place{all[2], append(all[:2:2], all[4]), ask}); err == nil {
+		t.Errorf("another song of the album: %+v", got)
+	}
+	tracks[2].Title, tracks[3].Title = "Schwanensee", "Thunder"
+	if got, err := Find(context.Background(), f, want, &Place{all[2], all, nil}); err == nil {
+		t.Errorf("nobody vouches for the name: %+v", got)
 	}
 	fails := func(context.Context, spotify.Track) ([]spotify.Track, error) { return nil, errors.New("offline") }
 	if _, err := Find(context.Background(), f, want, &Place{all[2], nil, fails}); !errors.Is(err, ErrNoMatch) {

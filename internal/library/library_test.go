@@ -269,6 +269,7 @@ func TestOnAlbum(t *testing.T) {
 		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: 200 + float64(n), ISRC: code}, Place: n}
 	}
 	beside := []match.Placed{place("Morning", 1, ""), place("Candle", 2, ""), place("Thunder", 4, ""), place("Velvet", 5, "")}
+	whole := func() []match.Placed { return beside }
 	for _, c := range []struct {
 		what   string
 		change func(files []File) []File
@@ -304,16 +305,46 @@ func TestOnAlbum(t *testing.T) {
 			files = c.change(files)
 		}
 		l := New(files)
-		at, ok := l.OnAlbum("Rivers", "Band", 1, c.want, beside)
+		at, ok := l.OnAlbum("Rivers", "Band", 1, c.want, beside, whole)
 		if ok != c.found || ok && at != "Band/Rivers/Schwanensee.flac" {
 			t.Errorf("%s: %q %v", c.what, at, ok)
 		}
 		if ok {
 			l.Remove(at)
-			if at, ok := l.OnAlbum("Rivers", "Band", 1, c.want, beside); ok {
+			if at, ok := l.OnAlbum("Rivers", "Band", 1, c.want, beside, whole); ok {
 				t.Errorf("%s: found %q after it was removed", c.what, at)
 			}
 		}
+	}
+}
+
+// On an older edition another song of the album stands in this one's place, and
+// the lists do not hold that song.
+func TestOnAlbumOfAnotherEdition(t *testing.T) {
+	place := func(title string, n int, seconds float64) match.Placed {
+		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: seconds}, Place: n}
+	}
+	var files []File
+	for i, n := range []string{"Morning", "Candle", "Ocean", "Thunder", "Velvet"} {
+		files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: []float64{180, 190, 211, 230, 240}[i]})
+	}
+	lists := []match.Placed{place("Morning", 1, 180), place("Candle", 2, 190), place("Velvet", 5, 240)}
+	for what, whole := range map[string]func() []match.Placed{
+		"the whole album": func() []match.Placed { return append(lists[:3:3], place("Ocean", 4, 211)) },
+		"no answer":       func() []match.Placed { return nil },
+		"nobody to ask":   nil,
+	} {
+		for _, files := range [][]File{files, append(files[:3:3], files[4])} {
+			if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, whole); ok {
+				t.Errorf("%s: %q counts as Swan Lake", what, at)
+			}
+		}
+	}
+	// The same file is the song when the album has no other in its place.
+	files[2].Title = "Schwanensee"
+	agrees := func() []match.Placed { return append(lists[:3:3], place("Thunder", 4, 230)) }
+	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, agrees); !ok || at != "Ocean" {
+		t.Errorf("found %q", at)
 	}
 }
 
