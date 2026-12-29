@@ -47,6 +47,7 @@ var (
 	remixer   = regexp.MustCompile(`(?i)[\(\[]\s*([^\(\)\[\]]+?)\s+(remix|rmx|bootleg|mashup|flip|rework|edit)\b[^\(\)\[\]]*[\)\]]`)
 	// remixed is the other order, "Remix de Someone".
 	remixed = regexp.MustCompile(`(?i)[\(\[]\s*(remix|remezcla|bootleg|mashup|flip|rework|edit)\s+(de|di|do|da|by|por|par|von)\s+([^\(\)\[\]]+?)\s*[\)\]]`)
+	year    = regexp.MustCompile(`^\d+$`)
 	generic = regexp.MustCompile(`(?i)^(club|radio|official|extended|unreleased|original|vip|dj|techno|house|hardstyle)$`)
 	channel = regexp.MustCompile(`(?i)(\s+-\s+topic|\s*vevo|\s+official|\s*official|\s+(canal\s+)?(oficial|officiel|ufficiale|offiziell))$`)
 	joined  = regexp.MustCompile(`\s*[,&]\s*|\s+x\s+`)
@@ -72,7 +73,7 @@ func Name(title, uploader string, known Artists) Guess {
 		g := Guess{Title: tidy(right), Artists: names(left, known), Sure: l > 0}
 		// "Artist - Song (Someone Remix)" on Someone's own channel reads the
 		// usual way round.
-		if remixBy(right) != "" && l == r {
+		if remixer.MatchString(right) && l == r {
 			g.Sure = true
 		}
 		if !g.Sure {
@@ -93,7 +94,7 @@ func remixBy(title string) string {
 	if m := remixer.FindStringSubmatch(title); m != nil {
 		return m[1]
 	}
-	if m := remixed.FindStringSubmatch(title); m != nil {
+	if m := remixed.FindStringSubmatch(title); m != nil && !year.MatchString(m[3]) {
 		return m[3]
 	}
 	return ""

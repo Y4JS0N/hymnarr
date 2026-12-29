@@ -105,7 +105,16 @@ func IsVersion(s string) bool { return !IsNoise(s) && noteKinds(s) != nil }
 func IsNoise(s string) bool { return isNoise(s) || written.MatchString(bare(s)) }
 
 // isNoise says the same of what stands behind a dash.
-func isNoise(s string) bool { return noise.MatchString(English(s)) }
+func isNoise(s string) bool {
+	s = English(s)
+	// "From the Soundtrack - Instrumental" says it, but the name of a film does not.
+	return noise.MatchString(s) && !(origin.MatchString(s) && find(quoted.ReplaceAllString(s, ""), versions) != nil)
+}
+
+var (
+	origin = regexp.MustCompile(`(?i)^\s*from\b`)
+	quoted = regexp.MustCompile(`["“„«][^"“”»]*["“”»]?`)
+)
 
 // parsed is a title split into the song's name and what makes it a version.
 type parsed struct {

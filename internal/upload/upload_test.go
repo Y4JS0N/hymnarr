@@ -37,6 +37,10 @@ func TestName(t *testing.T) {
 		{"Alizée - Gourmandises (Kiko Remix Vídeo Oficial)", "x", "Alizée", "Gourmandises (Kiko Remix)", true},
 		{"Alizée - Gourmandises | Ao Vivo | Letra", "x", "Alizée", "Gourmandises (Ao Vivo)", true},
 		{"Gourmandises (Remix de Kiko)", "x", "Kiko", "Gourmandises (Remix de Kiko)", false},
+		{"Rivera - Marla (Remix de 2019)", "x", "Rivera", "Marla (Remix de 2019)", false},
+		{"Rivera - Marla (Edit de Radio)", "x", "Rivera", "Marla (Edit de Radio)", false},
+		{"Rivera (Remix de 2019)", "x", "x", "Rivera (Remix de 2019)", false},
+		{"Alizée - Gourmandises (Trilha Sonora Ao Vivo)", "Alizée", "Alizée", "Gourmandises (Trilha Sonora Ao Vivo)", true},
 		// No artist in the title: never sure.
 		{"Black Beatles (Leo Walt Remix) | TikTok Viral Remix 2025", "NALYRO", "Leo Walt", "Black Beatles (Leo Walt Remix)", false},
 		{"Just Dance (Club Remix) @neverbadagain", "neverbadagain", "neverbadagain", "Just Dance (Club Remix)", false},

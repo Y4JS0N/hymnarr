@@ -44,7 +44,7 @@ var (
 	ooh     = regexp.MustCompile(`^o+h+$`)
 	article = regexp.MustCompile(`^(the|an?|der|die|das)$`)
 	// about are words that tell of the video when they stand at the end.
-	about = regexp.MustCompile(`^(official|unofficial|oficial|officiel(le)?|ufficiale|offizielles|videoclipe?|musikvideo|music|video|audio|visuali[sz]er|lyrics?|hd|hq|4k)$`)
+	about = regexp.MustCompile(`^(official|unofficial|oficial|officiel(le)?|ufficiale|offizielles|clipe?|videoclipe?|musikvideo|music|video|audio|visuali[sz]er|lyrics?|hd|hq|4k)$`)
 )
 
 // spellings are the words that are often written in another way.
@@ -183,8 +183,17 @@ func spellOne(name string) (s spelling) {
 	return s
 }
 
-// video says whether the words only tell of a video. "Music" alone does not.
+var (
+	clip  = regexp.MustCompile(`^clipe?$`)
+	whose = regexp.MustCompile(`^(official|oficial|officiel(le)?|ufficiale)$`)
+)
+
+// video says whether the words only tell of a video. "Music" alone does not,
+// and "Clip" only when it is an official one, as in "Clip Officiel".
 func video(words []string) bool {
+	if slices.ContainsFunc(words, clip.MatchString) && !slices.ContainsFunc(words, whose.MatchString) {
+		return false
+	}
 	return !slices.ContainsFunc(words, func(w string) bool { return !about.MatchString(w) }) &&
 		slices.ContainsFunc(words, func(w string) bool { return w != "music" })
 }

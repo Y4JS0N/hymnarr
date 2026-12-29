@@ -84,14 +84,14 @@ var inNote = phrases(
 	[2]string{`^\s*remix\s+(de|di|do|da|por|par|von|by)\s+(.+?)\s*$`, "$2 remix"},
 	[2]string{`\bverlangert\b`, "extended"},
 	[2]string{`\b(maqueta|maquette|demo-?(version|aufnahme))\b`, "demo"},
-	[2]string{`\bklavier-?(version|fassung)?\b`, "piano version"},
-	[2]string{`\b(orquestal|orquestrad[oa]|orquestad[oa]|symphonique|orchester-?(version|fassung))\b|\b` + form + `\s+(sinfonica|orchestrale)\b`, "orchestral"},
+	[2]string{`\bklavier\b|\b(klavier|piano)-?(version|fassung)\b`, "piano version"},
+	[2]string{`\b(orquestr?al|orchestrale|orquestrad[oa]|orquestad[oa]|symphonique|orchester-?(version|fassung))\b|\b` + form + `\s+sinfonic[oa]\b|^\s*sinfonic[oa]\s*$|\bsinfonische?\b`, "orchestral"},
 	[2]string{`\b(con|com|avec|mit)\s+(\S+\s+)?(orquestra|orquesta|orchestre|orchester|orchestra)\b`, "orchestral"},
 	[2]string{`\b(regravacao|regravad[oa]|regrabacion|regrabad[oa]|reenregistree?|neuaufnahme|neu\s+aufgenommen)\b`, "re-recorded"},
 	[2]string{`\b(a\s?cap+ela)\b`, "a cappella"},
 	[2]string{`\b(zum\s+mitsingen|para\s+cantar|pour\s+chanter|da\s+cantare)\b`, "sing along"},
 	// Sung in another language, often to the same music.
-	[2]string{`^\s*(cantad[oa]\s+)?(en|em|in|auf)\s+(espanol|castellano|spagnolo|espagnol|spanisch|ingles|inglese|anglais|englisch|` +
+	[2]string{`^\s*(cantad[oa]\s+)?(en|em|in|auf)\s+(espanol|espanhol|castellano|castelhano|spagnolo|espagnol|spanisch|ingles|inglese|anglais|englisch|` +
 		`portugues|portoghese|portugais|portugiesisch|frances|francese|francais|franzosisch|italiano|italien|italienisch|aleman|alemao|tedesco|allemand|deutsch)\s*$`, "$3 version"},
 	// What says nothing about the recording.
 	[2]string{`\b` + form + `\s+(remasterizada|remasterisee|rimasterizzata)\b`, "remastered version"},
@@ -99,7 +99,9 @@ var inNote = phrases(
 	[2]string{`\b(edicion|edicao|edition|edizione)\s+(super\s+)?(deluxe|de\s+lujo|de\s+luxo|de\s+luxe)\b`, "deluxe edition"},
 	[2]string{`\b(pista|faixa|titre|piste|traccia|tema)\s+(bonus|extra|adicional)\b`, "bonus track"},
 	[2]string{`\b(album|single|video)-?(version|fassung)\b`, "$1 version"},
-	[2]string{`\b` + form + `\s+((del?|do|da|dell)\b\s*(l?['’]\s*|la\s+)?|d['’])?(album|disco|single|sencillo|singolo|video(clip)?|oficial|officielle|ufficiale|completa|complete|integrale?|explicita|explicite)\b`, "album version"},
+	[2]string{`\b` + form + `\s+((del?|do|da|dell)\b\s*(l?['’]\s*|la\s+)?|d['’])?(album|single|sencillo|singolo|video(clip)?|oficial|officielle|ufficiale|completa|complete|integrale?|explicita|explicite)\b`, "album version"},
+	// Without "del" it is the style.
+	[2]string{`\b` + form + `\s+(del|do)\s+disco\b`, "album version"},
 	[2]string{`\b(original|kurz|neu|studio|club|film)-?fassung\b|\b(original|kurz|studio|club|film)version\b`, "$1$2 version"},
 	[2]string{`\b(versione|versao|fassung)\b`, "version"},
 	[2]string{`^\s*((tema|musica|cancion|extrait|tire|titelsong)\s+)?(de|del|do|da|du|dal|dalla|aus\s+de[mr])\s+(la\s+)?(pelicula|filme?|novela|telenovela|serie|musical)\b`, "from the movie"},

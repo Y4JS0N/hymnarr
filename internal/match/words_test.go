@@ -9,31 +9,32 @@ func TestLanguages(t *testing.T) {
 			"En Vivo", "En Vivo Desde Bogotá", "En Directo", "En Concierto", "Acústico", "Versión Acústica", "Voz y Guitarra", "Remezcla",
 			"Remixado", "Instrumental", "Sin Voz", "Karaoke", "Versión Karaoke", "Acelerada", "Versión Rápida", "Ralentizado", "Versión Radio",
 			"Edición de Radio", "Versión Extendida", "Versión Salsa", "Versión Original", "Maqueta", "Regrabación", "Versión Sinfónica", "En Inglés", "Cover",
+			"Version Disco", "Banda Sonora Instrumental", "De la Película Rivera En Vivo", "Sinfónico", "Orquestal",
 		},
 		"Portuguese": {
 			"Ao Vivo", "Ao Vivo Em São Paulo", "ao vivo no Rio", "Acústico", "Versão Acústica", "Voz e Violão", "Remixada", "Playback", "Sem Voz",
 			"Karaokê", "Acelerado", "Versão Lenta", "Desacelerado", "Versão Rádio", "Edição para Rádio", "Versão Estendida", "Versão Forró",
-			"Regravação", "Em Espanhol Versão",
+			"Regravação", "Em Espanhol", "Cantada em Espanhol", "Em Inglês", "Orquestral", "Trilha Sonora Instrumental", "Do Filme X Ao Vivo", "Versão Disco",
 		},
 		"French": {
 			"En Direct", "En Concert", "En Public", "Live au Zénith", "Acoustique", "Version Acoustique", "Guitare-Voix", "Remixé", "Instrumentale", "Sans Paroles",
 			"Karaoké", "Accéléré", "Version Accélérée", "Ralenti", "Ralentie", "Version Radio", "Edit Radio", "Version Longue", "Version Symphonique",
-			"Version Française", "Maquette", "En Anglais",
+			"Version Française", "Maquette", "En Anglais", "En Espagnol", "Orchestrale", "Bande Originale Instrumentale",
 		},
 		"Italian": {
 			"Dal Vivo", "Dal Vivo a Milano", "In Concerto", "Acustico", "Versione Acustica", "Chitarra e Voce", "Remixata", "Strumentale", "Versione Strumentale",
-			"Base Musicale", "Velocizzata", "Accelerato", "Rallentata", "Versione Radiofonica", "Versione Estesa", "Versione Spagnola", "In Inglese",
+			"Base Musicale", "Velocizzata", "Accelerato", "Rallentata", "Versione Radiofonica", "Versione Estesa", "Versione Spagnola", "In Inglese", "In Spagnolo", "Orchestrale", "Sinfonico", "Colonna Sonora Strumentale",
 		},
 		"German": {
 			"Live im Stadion", "Liveversion", "Livemitschnitt", "Akustik", "Akustikversion", "Akustische Version", "Instrumentalversion",
 			"Ohne Gesang", "Karaokeversion", "Beschleunigt", "Schnelle Version", "Verlangsamt", "Radioversion", "Radio-Edit", "Lange Version",
-			"Langfassung", "Coverversion", "Klavierversion", "Mit Orchester", "Neue Fassung", "Neuaufnahme", "Auf Englisch", "Zum Mitsingen",
+			"Langfassung", "Coverversion", "Klavierversion", "Pianoversion", "Am Klavier", "Auf Spanisch", "Mit Orchester", "Neue Fassung", "Neuaufnahme", "Auf Englisch", "Zum Mitsingen",
 		},
 	}
 	still := map[string][]string{
 		"Spanish": {
 			"Video Oficial", "Videoclip Oficial", "Audio Oficial", "Vídeo Musical", "Lyric Video Oficial", "Video con Letra", "Oficial Video HD",
-			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum",
+			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum", "Versión del Disco", "De la Película \"En Vivo\"",
 			"De la Película \"Rivera\"", "Banda Sonora Original",
 		},
 		"Portuguese": {
@@ -102,6 +103,10 @@ func TestTranslated(t *testing.T) {
 		{"Rivera (Versión en Español)", "Rivera (Versión en Inglés)", false},
 		{"Rivera (Versione Italiana)", "Rivera (Version Française)", false},
 		{"Rivera En Vivo", "Rivera (En Vivo)", true},
+		{"Rivera", "Rivera Clip Officiel", true},
+		{"Rivera", "Rivera Clipe Oficial", true},
+		{"Rivera", "Rivera Video Oficial", true},
+		{"Paper Doll", "Paper Doll Clip", false},
 		{"Rivera Acu\u0301stico", "Rivera (Acústico)", true},
 		// Titles with these words in them.
 		{"Vivo en Directo al Sol", "Vivo en Directo al Sol (Video Oficial)", true},
