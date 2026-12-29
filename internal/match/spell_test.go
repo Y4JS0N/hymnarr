@@ -37,6 +37,11 @@ func TestSpelling(t *testing.T) {
 		{"Mädchen", "Maedchen", always},
 		{"Sh*t Day", "Shit Day", always},
 		{"Sh*t Day", "Shut Down", never},
+		{"Rivers Are Alright", "Rivers Are All Right", always},
+		{"All Rivers", "Alright Rivers", never},
+		{"Mr. Rivers", "Mister Rivers", always},
+		{"Ms. Rivers", "Miss Rivers", always},
+		{"Mr. Rivers", "Mrs. Rivers", never},
 		{"The Harbour", "Harbor", sameLength},
 		{"Yesterdays Garden", "Yestrdays Garden", always},
 		{"Yesterday", "Yestreday", sameLength},
@@ -61,6 +66,8 @@ func TestSpelling(t *testing.T) {
 		{"Rivers (VIP Remix)", "Rivers (Remix)", sameLength},
 		{"Rivers (Slowed 2)", "Rivers (Slowed)", never},
 		{"Rivers (Marlo Remix)", "Rivers (Carlo Remix)", never},
+		{"Rivers (Marlo Remix)", "Rivers (DJ Marlo Remix)", always},
+		{"Rivers (DJ Marlo Remix)", "Rivers (DJ Carlo Remix)", never},
 		{"Rivers (Sped Up)", "Rivers - Sped Up Version", always},
 		{"Rivers (Acoustic)", "Rivers - Acoustic Version", always},
 		{"Rivers of Stone", "Rivers of Stone - but you're in another room", never},
@@ -109,13 +116,15 @@ func TestArtists(t *testing.T) {
 
 // Many albums of one artist have an intro.
 func TestIntro(t *testing.T) {
-	a := Song{Title: "Intro", Artists: []string{"Band"}, Seconds: 121}
-	b := a
-	if b.Seconds = 129; Score(a, b) >= Accept {
-		t.Error("two intros count as one")
-	}
-	if b.Seconds = 122; Score(a, b) < Accept {
-		t.Error("one intro counts as two")
+	for _, name := range []string{"Intro", "Prolog", "Prologue", "Epilog", "Epilogue"} {
+		a := Song{Title: name, Artists: []string{"Band"}, Seconds: 121}
+		b := a
+		if b.Seconds = 129; Score(a, b) >= Accept {
+			t.Errorf("two songs called %s count as one", name)
+		}
+		if b.Seconds = 122; Score(a, b) < Accept {
+			t.Errorf("one %s counts as two", name)
+		}
 	}
 }
 

@@ -51,6 +51,7 @@ var spellings = map[string]string{
 	"pt": "part", "vol": "volume", "&": "and", "+": "and", "n": "and", "und": "and", "u": "you",
 	"nite": "night", "tonite": "tonight", "thru": "through", "tho": "though", "til": "till", "okay": "ok",
 	"grey": "gray", "centre": "center", "theatre": "theater", "versus": "vs",
+	"mr": "mister", "ms": "miss", "prolog": "prologue", "epilog": "epilogue",
 	"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9",
 }
 
@@ -103,6 +104,10 @@ func spellOne(name string) (s spelling) {
 		}
 		if to, ok := numbers[w]; ok && len(words) > 0 && counted.MatchString(words[len(words)-1]) {
 			w = to
+		}
+		if n := len(words) - 1; w == "right" && n >= 0 && words[n] == "all" {
+			words[n] = "alright"
+			continue
 		}
 		words = append(words, british.ReplaceAllString(w, "${1}or"))
 	}

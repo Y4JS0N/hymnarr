@@ -164,7 +164,7 @@ func (want *Prepared) score(have *Prepared) float64 {
 }
 
 // everywhere are the names one artist gives to many songs.
-var everywhere = regexp.MustCompile(`^(intro|outro|interlude|intermission|skit|prelude|prologue?|epilogue?|untitled|freestyle)$`)
+var everywhere = regexp.MustCompile(`^(intro|outro|interlude|intermission|skit|prelude|prolog(ue)?|epilog(ue)?|untitled|freestyle)$`)
 
 // gap is how many seconds the lengths differ, and endless if one is unknown.
 func gap(a, b *Prepared) float64 {

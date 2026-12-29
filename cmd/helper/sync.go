@@ -214,6 +214,10 @@ func (r *remote) list(ctx context.Context, link string) (upload.List, error) {
 func (r *remote) Get(ctx context.Context, x *playlist.Song) (upload.Track, fetch.Report, error) {
 	t := x.Track
 	switch {
+	case x.Pick != "" && (t.Title == "" || len(t.Artists) == 0):
+		// Nobody knows its names yet, so the picked upload has to tell them.
+		t.Link = "https://www.youtube.com/watch?v=" + x.Pick
+		return r.get.GetUpload(ctx, t, false, r.known, r.inbox)
 	case x.Pick != "":
 		report, err := r.get.GetPicked(ctx, t.Track, x.Pick, r.inbox)
 		return t, report, err

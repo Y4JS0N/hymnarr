@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/Y4JS0N/hymnarr/internal/desk"
+	"github.com/Y4JS0N/hymnarr/internal/fetch"
 	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
 	"github.com/Y4JS0N/hymnarr/internal/route"
@@ -428,5 +431,35 @@ func TestAListErrorOutlivesARestart(t *testing.T) {
 	v.Save = func() error { return nil }
 	if rename("cccccccc"); !left().Next.IsZero() {
 		t.Error("the broken run counts as done")
+	}
+}
+
+// A song in a SoundCloud set has no names before its page was read. The upload
+// a person picked for it instead says what it is.
+func TestOwnLinkForASongWithoutNames(t *testing.T) {
+	bin := t.TempDir()
+	for name, script := range map[string]string{
+		"yt-dlp": `while [ "$1" != -o ]; do shift; done
+[ "$4" = https://www.youtube.com/watch?v=aaaaaaaaaaa ] || exit 1
+d=$(dirname "$2")
+echo sound > "$d/song.opus"
+echo '{"id":"aaaaaaaaaaa","title":"Band - One","uploader":"Band","duration":10,"webpage_url":"https://www.youtube.com/watch?v=aaaaaaaaaaa"}' > "$d/song.info.json"`,
+		"ffprobe": "echo 10",
+		"ffmpeg":  "echo 'I: -10.0 LUFS' >&2",
+		"python3": "exit 0",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	lyrics := httptest.NewServer(http.NotFoundHandler())
+	defer lyrics.Close()
+	r := &remote{get: &fetch.Getter{HTTP: lyrics.Client(), Lyrics: lyrics.URL}, inbox: t.TempDir()}
+	x := &playlist.Song{Pick: "aaaaaaaaaaa"}
+	x.ID, x.Link = "123", "https://api-v2.soundcloud.com/tracks/123"
+	got, report, err := r.Get(context.Background(), x)
+	if err != nil || got.Title != "One" || len(got.Artists) != 1 || got.Artists[0] != "Band" || report.Source.ID != "aaaaaaaaaaa" {
+		t.Errorf("%+v %+v %v", got, report, err)
 	}
 }

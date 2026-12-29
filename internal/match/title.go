@@ -182,7 +182,7 @@ func (p *parsed) respell(name string) {
 }
 
 // common are the words of a version note that do not tell whose it is.
-var common = regexp.MustCompile(`(?i)\b(and|the|sped|speed|up|nightcore|slowed|reverb|live|at|from|in|on|acoustic|instrumental|karaoke|8d|audio|cover|hardstyle|techno|radio|edit|mix|version|extended|remix|rmx|bootleg|mashup|flip|rework|demo|piano|official|video|hd|hq|4k|(\d{4}\s+)?remaster(ed)?(\s+\d{4})?)\b`)
+var common = regexp.MustCompile(`(?i)\b(and|the|dj|sped|speed|up|nightcore|slowed|reverb|live|at|from|in|on|acoustic|instrumental|karaoke|8d|audio|cover|hardstyle|techno|radio|edit|mix|version|extended|remix|rmx|bootleg|mashup|flip|rework|demo|piano|official|video|hd|hq|4k|(\d{4}\s+)?remaster(ed)?(\s+\d{4})?)\b`)
 
 // vague are the words that come and go in a version note.
 var vague = regexp.MustCompile(`(?i)\b(version|edit|mix|audio|official|video|hd|hq|4k)\b`)
