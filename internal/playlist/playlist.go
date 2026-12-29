@@ -213,8 +213,8 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 			if ctx.Err() != nil { // stopped from outside, which is not the link's fault
 				return c, ctx.Err()
 			}
-			if l.Error = err.Error(); errors.Is(err, upload.ErrRefused) && !onYouTube(src.Link) {
-				l.Error = "the site refuses this internet address for now"
+			if l.Error = err.Error(); errors.Is(err, upload.ErrSite) || errors.Is(err, upload.ErrRefused) && !onYouTube(src.Link) {
+				l.Error = upload.ErrSite.Error()
 			}
 			c.Unread++
 			refused = refused || errors.Is(err, upload.ErrRefused) && onYouTube(src.Link)

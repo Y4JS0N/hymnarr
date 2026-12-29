@@ -98,7 +98,7 @@ Then remove the HolyArrs container and start it again with your usual command pl
 
 **Something wrong?** `docker compose logs hymnarr-helper` (or `docker logs hymnarr-helper`) says what. "Cannot write to the folder" and "the settings cannot be read" mostly mean that the two run as different users.
 
-**"The site is refusing Hymnarr for now"?** Its bot check turned the download away. Since September 2026 Bandcamp does that to yt-dlp for many people, with and without a VPN ([yt-dlp #17618](https://github.com/yt-dlp/yt-dlp/issues/17618)), so Bandcamp links may not work at the moment. Hymnarr does not get around such checks; it asks again with each sync.
+**"The site is refusing Hymnarr for now"?** Its bot check turned the download away. Since September 2026 Bandcamp does that to yt-dlp for many people, with and without a VPN ([yt-dlp #17618](https://github.com/yt-dlp/yt-dlp/issues/17618)), so Bandcamp links may not work at the moment. Hymnarr does not get around such checks; it tries again later, and waits longer each time a song is refused.
 
 **"Could not read part of the library"?** The page names what the helper may not read. It goes on without those folders, and songs it knew there still count as yours. Give its user the right to read them. If too much is locked, it downloads nothing until you do. Recycle bins and other system folders of a NAS, such as `#recycle` and `@eaDir`, are passed over, and so is everything that starts with a dot. Hymnarr does not follow links inside the music folder: if an artist folder is only a link to another place, the first two new songs for it wait in the inbox, and the rest are not downloaded until it is a real folder.
 

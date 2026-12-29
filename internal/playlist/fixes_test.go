@@ -3,6 +3,7 @@ package playlist
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -723,5 +724,35 @@ func TestLockedSongsDoNotUseUpTheLimit(t *testing.T) {
 	l.Limit = 2
 	if asked, c := l.run(t, nil); asked != "a b c d e f x y" || c.Got != 2 || c.Waiting != 1 {
 		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+// Bandcamp may refuse for months, which must not hold up the songs of others.
+func TestASiteThatRefusesHoldsUpNothing(t *testing.T) {
+	var songs []upload.Track
+	for _, id := range []string{"a", "b", "c", "d"} {
+		songs = append(songs, song(id, "Song "+id))
+	}
+	songs[0].Link, songs[1].Link = "https://one.bandcamp.com/track/a", "https://two.bandcamp.com/track/b"
+	l := newLab(t, songs...)
+	l.Limit = 2
+	l.site.fail["a"], l.site.fail["b"] = upload.ErrSite, upload.ErrSite
+	l.run(t, nil)
+	if x := l.first(); x.State != Failed || x.Error != upload.ErrSite.Error() || x.Next.IsZero() {
+		t.Errorf("%+v", x)
+	}
+	l.site.asked = nil
+	l.now = l.now.Add(3 * time.Hour)
+	if asked, c := l.run(t, nil); asked != "c d" || c.Got != 2 {
+		t.Errorf("then asked for %q: %+v", asked, c)
+	}
+}
+
+func TestAListThatIsRefusedSaysSo(t *testing.T) {
+	l := newLab(t)
+	l.site.down = fmt.Errorf("cannot read the link: %w", upload.ErrSite)
+	l.run(t, nil)
+	if got := l.State.Lists[0].Error; got != upload.ErrSite.Error() {
+		t.Errorf("it says %q", got)
 	}
 }

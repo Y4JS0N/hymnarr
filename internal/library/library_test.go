@@ -324,26 +324,32 @@ func TestOnAlbumOfAnotherEdition(t *testing.T) {
 	place := func(title string, n int, seconds float64) match.Placed {
 		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: seconds}, Place: n}
 	}
-	var files []File
-	for i, n := range []string{"Morning", "Candle", "Ocean", "Thunder", "Velvet"} {
-		files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: []float64{180, 190, 211, 230, 240}[i]})
-	}
 	lists := []match.Placed{place("Morning", 1, 180), place("Candle", 2, 190), place("Velvet", 5, 240)}
-	for what, whole := range map[string]func() []match.Placed{
-		"the whole album": func() []match.Placed { return append(lists[:3:3], place("Ocean", 4, 211)) },
-		"no answer":       func() []match.Placed { return nil },
-		"nobody to ask":   nil,
-	} {
-		for _, files := range [][]File{files, append(files[:3:3], files[4])} {
-			if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, whole); ok {
-				t.Errorf("%s: %q counts as Swan Lake", what, at)
+	for _, c := range [][2]string{{"Swan Lake", "Ocean"}, {"Good Times", "Good Night"}, {"Love Song", "Love Story"}, {"Outro", "Intro"}} {
+		want, other := c[0], c[1]
+		var files []File
+		for i, n := range []string{"Morning", "Candle", other, "Thunder", "Velvet"} {
+			files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: []float64{180, 190, 211, 230, 240}[i]})
+		}
+		for what, whole := range map[string]func() []match.Placed{
+			"the whole album": func() []match.Placed { return append(lists[:3:3], place(other, 4, 211)) },
+			"no answer":       func() []match.Placed { return nil },
+			"nobody to ask":   nil,
+		} {
+			for _, files := range [][]File{files, append(files[:3:3], files[4])} {
+				if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place(want, 3, 210), lists, whole); ok {
+					t.Errorf("%s: %q counts as %s", what, at, want)
+				}
 			}
 		}
 	}
-	// The same file is the song when the album has no other in its place.
-	files[2].Title = "Schwanensee"
+	// The place does count when the whole album agrees.
+	var files []File
+	for i, n := range []string{"Morning", "Candle", "Schwanensee", "Thunder", "Velvet"} {
+		files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: []float64{180, 190, 211, 230, 240}[i]})
+	}
 	agrees := func() []match.Placed { return append(lists[:3:3], place("Thunder", 4, 230)) }
-	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, agrees); !ok || at != "Ocean" {
+	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, agrees); !ok || at != "Schwanensee" {
 		t.Errorf("found %q", at)
 	}
 }

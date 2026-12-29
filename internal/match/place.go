@@ -17,7 +17,7 @@ type Placed struct {
 // this song's place with its length is this song. Songs of beside may be
 // missing from have, as a library need not hold the whole album. Whole returns
 // all other songs of the disc, or nothing, and may be nil. It is asked only when
-// the name in the place is a different one: that may be a song of the album
+// the name in the place is not nearly the same: that may be a song of the album
 // which beside lacks, in the place it has on another edition.
 func InPlace(want Placed, beside []Placed, have []Prepared, places []int, whole func() []Placed) int {
 	i, named := inPlace(want, beside, have, places, false)
@@ -91,9 +91,8 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 	// common, as in another alphabet, needs most of the album to agree, and two
 	// codes that differ speak against it.
 	codes := len(w.codes) > 0 && len(have[i].codes) > 0
-	named = alike >= 0.5
-	if !ok || !named && (against > 0 || agree*2 < len(have) || codes) {
+	if !ok || alike < 0.5 && (against > 0 || agree*2 < len(have) || codes) {
 		return -1, false
 	}
-	return i, named
+	return i, alike >= 0.85 // "Good Night" may stand where "Good Times" should
 }

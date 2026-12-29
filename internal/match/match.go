@@ -275,11 +275,19 @@ func (p *Prepared) made(other *Prepared, titled bool) []string {
 	for _, a := range p.titled {
 		// "Cover My Love - Live" by Love is a song, not an act, and so is
 		// "Love Tribute - Live" when Love uploads it.
-		if !shared(p.pieces) && !shared(a.is) && a.is[0] != other.title.name && a.copies(other) {
+		if !shared(p.pieces) && !shared(a.is) && !other.entitled(a.is[0]) && a.copies(other) {
 			out = append(out, a.kinds...)
 		}
 	}
 	return all(out, nil)
+}
+
+// entitled says whether the name is that of the song, alone or beside its artist,
+// as in "Marla Tribute" for the song "Tribute" by Marla.
+func (p *Prepared) entitled(name string) bool {
+	return name == p.title.name || slices.ContainsFunc(p.pieces, func(n string) bool {
+		return name == n+p.title.name || name == p.title.name+n
+	})
 }
 
 // all are the kinds of both, sorted and each once.

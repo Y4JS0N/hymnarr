@@ -170,11 +170,11 @@ func TestReadAsksYtdlp(t *testing.T) {
 }
 
 func TestRefusals(t *testing.T) {
-	for text, says := range map[string]string{
-		"ERROR: [youtube] x: Sign in to confirm you're not a bot":                      "YouTube refuses",
-		"ERROR: [Bandcamp:album] x: Got client challenge webpage response with chrome": "the site refuses",
+	for text, want := range map[string]error{
+		"ERROR: [youtube] x: Sign in to confirm you're not a bot":                      ErrRefused,
+		"ERROR: [Bandcamp:album] x: Got client challenge webpage response with chrome": ErrSite,
 	} {
-		if err := Reason(text); !errors.Is(err, ErrRefused) || !strings.HasPrefix(err.Error(), says) {
+		if err := Reason(text); err != want {
 			t.Errorf("%s: %v", text, err)
 		}
 	}
