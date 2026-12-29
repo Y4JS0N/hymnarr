@@ -124,7 +124,7 @@ func Prepare(s Song) Prepared {
 		// "Artist - Title", but not "Artist - Live" of a song called like the artist.
 		name, _, _ := strings.Cut(dash.Split(s.Title[at[1]:], 2)[0], "(")
 		if p.head != "" && slices.Contains(p.pieces, p.head) && noteKinds(s.Title[:at[0]]) == nil &&
-			Fold(name) != "" && !isNoise(name) && !isNote(name) {
+			Fold(name) != "" && !noise.MatchString(name) && English(name) != "official video" && kindsOf(name) == nil {
 			p.title = tail
 		}
 	}

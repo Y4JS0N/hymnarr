@@ -2,7 +2,6 @@ package match
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 )
@@ -100,9 +99,9 @@ var inNote = phrases(
 	[2]string{`\b(edicion|edicao|edition|edizione)\s+(super\s+)?(deluxe|de\s+lujo|de\s+luxo|de\s+luxe)\b`, "deluxe edition"},
 	[2]string{`\b(pista|faixa|titre|piste|traccia|tema)\s+(bonus|extra|adicional)\b`, "bonus track"},
 	[2]string{`\b(album|single|video)-?(version|fassung)\b`, "$1 version"},
-	[2]string{`\b` + form + `\s+((del?|do|da|dell)\b\s*(l?['’]\s*|la\s+)?|d['’])?(album|single|sencillo|singolo|video(clip)?|oficial|officielle|ufficiale|completa|complete|integrale?|explicita|explicite)\b`, "album version"},
+	[2]string{`^\s*` + form + `\s+((del?|do|da|dell)\b\s*(l?['’]\s*|la\s+)?|d['’])?(album|single|sencillo|singolo|video(clip)?|oficial|officielle|ufficiale|completa|complete|integrale?|explicita|explicite)(\s+(\d{4}|hd|hq|4k))?\s*$`, "album version"},
 	// Without "del" it is the style.
-	[2]string{`\b` + form + `\s+(del|do)\s+disco\b`, "album version"},
+	[2]string{`^\s*` + form + `\s+(del|do)\s+disco\s*$`, "album version"},
 	[2]string{`\b(original|kurz|neu|studio|club|film)-?fassung\b|\b(original|kurz|studio|club|film)version\b`, "$1$2 version"},
 	[2]string{`\b(versione|versao|fassung)\b`, "version"},
 	[2]string{`^\s*((tema|musica|cancion|extrait|tire|titelsong)\s+)?(de|del|do|da|du|dal|dalla|aus\s+de[mr])\s+(la\s+)?(pelicula|filme?|novela|telenovela|serie|musical)\b`, "from the movie"},
@@ -129,12 +128,3 @@ func translate(s string, lists ...[]phrase) string {
 // English puts the words for versions in a note, that is what stands in
 // brackets or behind a dash, into English.
 func English(note string) string { return translate(note, anywhere, inNote) }
-
-// isNote says whether all that stands behind the first dash is a note, as in
-// "Marla - En Directo". "Klavier im Regen" only has such a word in it.
-func isNote(s string) bool {
-	s = strings.TrimSpace(translate(s, anywhere))
-	return kindsOf(s) != nil || slices.ContainsFunc(inNote, func(w phrase) bool {
-		return w.re.FindString(s) == s && kindsOf(w.re.ReplaceAllString(s, w.to)) != nil
-	})
-}

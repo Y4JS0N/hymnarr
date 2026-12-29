@@ -106,49 +106,19 @@ func IsVersion(s string) bool { return !IsNoise(s) && noteKinds(s) != nil }
 // such as "Official Video".
 func IsNoise(s string) bool { return isNoise(s) || written.MatchString(bare(s)) }
 
-// isNoise says the same of what stands behind a dash.
+// isNoise says the same of what stands behind a dash. In the other languages a
+// note on where the song is from may also name a version, as "Banda Sonora
+// Instrumental" does. The name of the film counts for nothing if it is quoted.
 func isNoise(s string) bool {
-	s = English(s)
-	return noise.MatchString(s) && !fromVersion(s)
-}
-
-var (
-	origin        = regexp.MustCompile(`(?i)^\s*from\s+((the\s+)?(original\s+)?(movie|film|motion picture|soundtrack|series|musical)\b)?[\s:,-]*`)
-	quoted        = regexp.MustCompile(`["“„«][^"“”»]*["“”»]?|(^|\s)['‘][^'’‘]*['’]`)
-	calledVersion = regexp.MustCompile(`(?i)\bversion(\s+\S+)?$`)
-	// theName is an article in front of the last word, which makes it a name: "The Piano".
-	theName = regexp.MustCompile(`(?i)(^|\s)(the|an?|el|la|los|las|o|os|as|il|lo|le|les|un|une|una|um|uma|der|die|das|ein|eine)\s+$`)
-	// goesOn is what goes on after the version, "Soundtrack Instrumental de Rivera".
-	goesOn = regexp.MustCompile(`(?i)^\s*(of|from|de|del|do|da|di|du|von|aus)\b`)
-)
-
-// fromVersion says whether a note on where the song is from also names a
-// version, as "From the Soundtrack Instrumental" does. The film may be called
-// "Cover Girl" or "The Piano", so the word has to stand at the end, or right
-// after "Soundtrack".
-func fromVersion(s string) bool {
-	head := origin.FindString(s)
-	if head == "" {
-		return false
-	}
-	rest := strings.TrimSpace(quoted.ReplaceAllString(s[len(head):], " "))
-	if calledVersion.MatchString(ordinary.ReplaceAllString(rest, "")) {
+	if noise.MatchString(s) {
 		return true
 	}
-	soundtrack := strings.Contains(strings.ToLower(head), "soundtrack")
-	for _, v := range slices.Concat(versions, noted) {
-		for _, at := range v.re.FindAllStringIndex(rest, -1) {
-			before, after := rest[:at[0]], rest[at[1]:]
-			switch {
-			case strings.TrimSpace(after) == "" && !theName.MatchString(before),
-				before == "" && soundtrack && goesOn.MatchString(after),
-				before != "" && strings.EqualFold(rest[at[0]:at[1]], "live at"):
-				return true
-			}
-		}
-	}
-	return false
+	s = English(s)
+	rest := quoted.ReplaceAllString(s, " ")
+	return noise.MatchString(s) && kindsOf(rest) == nil && !slices.ContainsFunc(strings.Fields(strings.ToLower(rest)), mixed.MatchString)
 }
+
+var quoted = regexp.MustCompile(`["“„«][^"“”»]*["“”»]?|(^|\s)['‘][^'’‘]*['’]`)
 
 // parsed is a title split into the song's name and what makes it a version.
 type parsed struct {
