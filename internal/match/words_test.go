@@ -9,21 +9,21 @@ func TestLanguages(t *testing.T) {
 			"En Vivo", "En Vivo Desde Bogotá", "En Directo", "En Concierto", "Acústico", "Versión Acústica", "Voz y Guitarra", "Remezcla",
 			"Remixado", "Instrumental", "Sin Voz", "Karaoke", "Versión Karaoke", "Acelerada", "Versión Rápida", "Ralentizado", "Versión Radio",
 			"Edición de Radio", "Versión Extendida", "Versión Salsa", "Versión Original", "Maqueta", "Regrabación", "Versión Sinfónica", "En Inglés", "Cover",
-			"Version Disco", "Banda Sonora Instrumental", "De la Película Rivera En Vivo", "Sinfónico", "Orquestal",
+			"Version Disco", "Banda Sonora Instrumental", "Banda Sonora Piano Version", "De la Película Rivera En Vivo", "Sinfónico", "Orquestal",
 		},
 		"Portuguese": {
 			"Ao Vivo", "Ao Vivo Em São Paulo", "ao vivo no Rio", "Acústico", "Versão Acústica", "Voz e Violão", "Remixada", "Playback", "Sem Voz",
 			"Karaokê", "Acelerado", "Versão Lenta", "Desacelerado", "Versão Rádio", "Edição para Rádio", "Versão Estendida", "Versão Forró",
-			"Regravação", "Em Espanhol", "Cantada em Espanhol", "Em Inglês", "Orquestral", "Trilha Sonora Instrumental", "Do Filme X Ao Vivo", "Versão Disco",
+			"Regravação", "Em Espanhol", "Cantada em Espanhol", "Em Inglês", "Orquestral", "Trilha Sonora Instrumental", "Do Filme X Ao Vivo", "Do Filme X Ao Vivo em Lisboa", "Do Filme X Live", "Trilha Sonora Orquestral", "Trilha Sonora Instrumental do Filme X", "Versão Disco",
 		},
 		"French": {
 			"En Direct", "En Concert", "En Public", "Live au Zénith", "Acoustique", "Version Acoustique", "Guitare-Voix", "Remixé", "Instrumentale", "Sans Paroles",
 			"Karaoké", "Accéléré", "Version Accélérée", "Ralenti", "Ralentie", "Version Radio", "Edit Radio", "Version Longue", "Version Symphonique",
-			"Version Française", "Maquette", "En Anglais", "En Espagnol", "Orchestrale", "Bande Originale Instrumentale",
+			"Version Française", "Maquette", "En Anglais", "En Espagnol", "Orchestrale", "Bande Originale Instrumentale", "Bande Originale Version Française",
 		},
 		"Italian": {
 			"Dal Vivo", "Dal Vivo a Milano", "In Concerto", "Acustico", "Versione Acustica", "Chitarra e Voce", "Remixata", "Strumentale", "Versione Strumentale",
-			"Base Musicale", "Velocizzata", "Accelerato", "Rallentata", "Versione Radiofonica", "Versione Estesa", "Versione Spagnola", "In Inglese", "In Spagnolo", "Orchestrale", "Sinfonico", "Colonna Sonora Strumentale",
+			"Base Musicale", "Velocizzata", "Accelerato", "Rallentata", "Versione Radiofonica", "Versione Estesa", "Versione Spagnola", "In Inglese", "In Spagnolo", "Orchestrale", "Sinfonico", "Colonna Sonora Strumentale", "Colonna Sonora Demo",
 		},
 		"German": {
 			"Live im Stadion", "Liveversion", "Livemitschnitt", "Akustik", "Akustikversion", "Akustische Version", "Instrumentalversion",
@@ -34,7 +34,7 @@ func TestLanguages(t *testing.T) {
 	still := map[string][]string{
 		"Spanish": {
 			"Video Oficial", "Videoclip Oficial", "Audio Oficial", "Vídeo Musical", "Lyric Video Oficial", "Video con Letra", "Oficial Video HD",
-			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum", "Versión del Disco", "De la Película \"En Vivo\"",
+			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum", "Versión del Disco", "De la Película \"En Vivo\"", "De la Película El Piano",
 			"De la Película \"Rivera\"", "Banda Sonora Original",
 		},
 		"Portuguese": {
@@ -104,6 +104,22 @@ func TestTranslated(t *testing.T) {
 		{"Rivera (Versione Italiana)", "Rivera (Version Française)", false},
 		{"Rivera En Vivo", "Rivera (En Vivo)", true},
 		{"Rivera", "Rivera Clip Officiel", true},
+		// The name of a film is no version.
+		{"Rivera", "Rivera (From the Motion Picture Cover Girl)", true},
+		{"Rivera", "Rivera (From the Movie 'Cover Girl')", true},
+		{"Rivera", "Rivera (From the Movie ‘Karaoke’)", true},
+		{"Rivera", "Rivera (From the Movie The Piano)", true},
+		{"Rivera", "Rivera (From the Movie Live at Dawn)", true},
+		{"Rivera", "Rivera (Du Film Cover Girl)", true},
+		{"Rivera", "Rivera (From \"Cover Girl\")", true},
+		{"Rivera", "Rivera (From \"Cover Girl\" - Karaoke Version)", false},
+		// The artist in front of what is wanted.
+		{"Marla - Klavier im Regen", "Klavier im Regen", true},
+		{"Marla - Playback Girl", "Playback Girl", true},
+		{"Marla - En Directo al Sol", "En Directo al Sol", true},
+		{"Marla - En Vivo", "Marla (Live)", true},
+		{"Marla - En Directo", "Marla (En Directo)", true},
+		{"Marla - En Directo", "Marla", false},
 		{"Rivera", "Rivera Clipe Oficial", true},
 		{"Rivera", "Rivera Video Oficial", true},
 		{"Paper Doll", "Paper Doll Clip", false},

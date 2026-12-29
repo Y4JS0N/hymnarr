@@ -37,6 +37,7 @@ func TestName(t *testing.T) {
 		{"Alizée - Gourmandises (Kiko Remix Vídeo Oficial)", "x", "Alizée", "Gourmandises (Kiko Remix)", true},
 		{"Alizée - Gourmandises | Ao Vivo | Letra", "x", "Alizée", "Gourmandises (Ao Vivo)", true},
 		{"Gourmandises (Remix de Kiko)", "x", "Kiko", "Gourmandises (Remix de Kiko)", false},
+		{"Alizée - Rivera (Banda Sonora Piano Version)", "Alizée", "Alizée", "Rivera (Banda Sonora Piano Version)", true},
 		{"Rivera - Marla (Remix de 2019)", "x", "Rivera", "Marla (Remix de 2019)", false},
 		{"Rivera - Marla (Edit de Radio)", "x", "Rivera", "Marla (Edit de Radio)", false},
 		{"Rivera (Remix de 2019)", "x", "x", "Rivera (Remix de 2019)", false},

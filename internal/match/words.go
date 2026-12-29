@@ -2,6 +2,7 @@ package match
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -128,3 +129,12 @@ func translate(s string, lists ...[]phrase) string {
 // English puts the words for versions in a note, that is what stands in
 // brackets or behind a dash, into English.
 func English(note string) string { return translate(note, anywhere, inNote) }
+
+// isNote says whether all that stands behind the first dash is a note, as in
+// "Marla - En Directo". "Klavier im Regen" only has such a word in it.
+func isNote(s string) bool {
+	s = strings.TrimSpace(translate(s, anywhere))
+	return kindsOf(s) != nil || slices.ContainsFunc(inNote, func(w phrase) bool {
+		return w.re.FindString(s) == s && kindsOf(w.re.ReplaceAllString(s, w.to)) != nil
+	})
+}
