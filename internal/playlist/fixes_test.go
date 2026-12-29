@@ -703,3 +703,16 @@ func TestLinkedArtistFoldersDoNotCloseASet(t *testing.T) {
 		t.Errorf("then asked for %q", asked)
 	}
 }
+
+func TestLockedSongsDoNotUseUpTheLimit(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f") {
+		l.site.songs = append(l.site.songs, sounds(id))
+		l.site.fail[id] = errors.New("ERROR: [soundcloud] 1: This video is DRM protected")
+	}
+	l.site.songs = append(l.site.songs, song("x", "One"), song("y", "Two"), song("z", "Three"))
+	l.Limit = 2
+	if asked, c := l.run(t, nil); asked != "a b c d e f x y" || c.Got != 2 || c.Waiting != 1 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}

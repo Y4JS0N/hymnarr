@@ -422,6 +422,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		case x.State == NoMatch:
 			s.Say("no match for %s", x.name())
 		case site != youTube && locked.MatchString(err.Error()):
+			tries-- // a set full of them must not take the turn of all others
 			s.Say("cannot be had: %s: %v", x.name(), err)
 		default:
 			bad[site]++
