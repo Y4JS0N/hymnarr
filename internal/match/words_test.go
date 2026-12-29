@@ -34,11 +34,11 @@ func TestLanguages(t *testing.T) {
 	still := map[string][]string{
 		"Spanish": {
 			"Video Oficial", "Videoclip Oficial", "Audio Oficial", "Vídeo Musical", "Lyric Video Oficial", "Video con Letra", "Oficial Video HD",
-			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum", "Versión del Disco", "Versión Deluxe", "Versión Explicit", "Versión Single Remasterizada", "Versión del Álbum Remasterizada", "Versión Video Oficial", "Versión Lyric Video", "De la Película \"En Vivo\"",
+			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum", "Versión del Disco", "Versión Deluxe", "Versión Super Deluxe", "Versión Limpia", "Versión Full", "Versión Lyrics", "Versión Explicit", "Versión Single Remasterizada", "Versión del Álbum Remasterizada", "Versión Video Oficial", "Versión Lyric Video", "De la Película \"En Vivo\"",
 			"De la Película \"Rivera\"", "Banda Sonora Original",
 		},
 		"Portuguese": {
-			"Clipe Oficial", "Vídeo Oficial", "Videoclipe Oficial", "Áudio Oficial", "Remasterizada", "Edição de Luxo", "Faixa Bônus", "Versão do Álbum", "Versão Deluxe", "Versão Remaster",
+			"Clipe Oficial", "Vídeo Oficial", "Videoclipe Oficial", "Áudio Oficial", "Remasterizada", "Edição de Luxo", "Faixa Bônus", "Versão do Álbum", "Versão Deluxe", "Versão Limpa", "Versão Remaster",
 			"Do Filme Rivera", "Trilha Sonora",
 		},
 		"French": {
@@ -104,6 +104,10 @@ func TestTranslated(t *testing.T) {
 		{"Rivera (Versione Italiana)", "Rivera (Version Française)", false},
 		{"Rivera En Vivo", "Rivera (En Vivo)", true},
 		{"Rivera", "Rivera Clip Officiel", true},
+		{"Rivera (Ao Vivo)", "Rivera (Clipe Oficial Ao Vivo)", true},
+		{"Rivera (En Vivo)", "Rivera (En Vivo Video Oficial)", true},
+		{"Rivera (Kiko Remix)", "Rivera (Kiko Remix Audio Oficial)", true},
+		{"Rivera (Kiko Remix)", "Rivera (Zed Remix Video Oficial)", false},
 		// The name of a film is no version.
 		{"Rivera", "Rivera (From the Motion Picture Cover Girl)", true},
 		{"Rivera", "Rivera (From the Movie 'Cover Girl')", true},
