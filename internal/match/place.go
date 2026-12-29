@@ -88,10 +88,10 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 		}
 	}
 	// Two editions may have different songs in one place. A name with nothing in
-	// common, as in another alphabet, needs most of the album to agree, and two
-	// codes that differ speak against it.
+	// common, as in another alphabet, needs most of the album to agree. Two codes
+	// that differ speak against any name that is not nearly the same.
 	codes := len(w.codes) > 0 && len(have[i].codes) > 0
-	if !ok || alike < 0.5 && (against > 0 || agree*2 < len(have) || codes) {
+	if !ok || alike < 0.85 && codes || alike < 0.5 && (against > 0 || agree*2 < len(have)) {
 		return -1, false
 	}
 	return i, alike >= 0.85 // "Good Night" may stand where "Good Times" should

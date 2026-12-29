@@ -66,6 +66,7 @@ type Library struct {
 	Skipped  []string // what could not be read and why, for the owner
 	prepared []match.Prepared
 	discs    map[disc][]int
+	albums   map[disc]match.Prepared // the name of each, as reading it takes time
 	paths    map[string]bool
 	uploads  map[string]int
 	genres   map[string]map[string]int // folded artist, genre, number of songs
@@ -73,7 +74,7 @@ type Library struct {
 }
 
 func New(files []File) *Library {
-	l := &Library{Files: files, paths: map[string]bool{}, uploads: map[string]int{}, discs: map[disc][]int{}, genres: map[string]map[string]int{}}
+	l := &Library{Files: files, paths: map[string]bool{}, uploads: map[string]int{}, discs: map[disc][]int{}, albums: map[disc]match.Prepared{}, genres: map[string]map[string]int{}}
 	for i, f := range files {
 		l.index(i, f)
 	}
@@ -96,6 +97,9 @@ func (l *Library) index(i int, f File) {
 	}
 	if by := cmp.Or(f.Of, strings.Join(f.Artists[:min(len(f.Artists), 1)], "")); f.Album != "" && f.Number > 0 && by != "" {
 		d := disc{filepath.Dir(f.Path), f.Album, by, max(f.Disc, 1)}
+		if l.discs[d] == nil {
+			l.albums[d] = match.Prepare(match.Song{Title: d.album, Artists: []string{d.by}})
+		}
 		l.discs[d] = append(l.discs[d], i)
 	}
 	title := f.Title
@@ -121,7 +125,7 @@ func (l *Library) OnAlbum(album, by string, number int, want match.Placed, besid
 	w := match.Prepare(match.Song{Title: album, Artists: []string{by}})
 	var all []disc
 	for d, files := range l.discs {
-		if len(files) > 3 && d.number == max(number, 1) && w.Score(match.Prepare(match.Song{Title: d.album, Artists: []string{d.by}})) >= match.Accept {
+		if len(files) > 3 && d.number == max(number, 1) && w.Score(l.albums[d]) >= match.Accept {
 			all = append(all, d)
 		}
 	}

@@ -756,3 +756,23 @@ func TestAListThatIsRefusedSaysSo(t *testing.T) {
 		t.Errorf("it says %q", got)
 	}
 }
+
+// Version 0.1.8 kept no album ids, and an album is read only every 30 days.
+func TestAListWithoutAlbumIDsIsReadAgain(t *testing.T) {
+	for state, reads := range map[string]int{"": 1, Failed: 1, NoMatch: 1, Here: 0, Gone: 0} {
+		x := song("a", "One")
+		x.Album = "Rivers"
+		l := newLab(t, x)
+		l.run(t, nil)
+		first := l.State.Lists[0]
+		first.Kind, first.Songs[0].State, first.Songs[0].Next = "album", state, l.now.Add(24*time.Hour)
+		l.site.reads, l.site.songs[0].AlbumID = 0, "id"
+		l.now = l.now.Add(time.Hour)
+		l.run(t, nil)
+		first.Kind = "album"
+		l.run(t, nil)
+		if l.site.reads != reads {
+			t.Errorf("%q: read %d times", state, l.site.reads)
+		}
+	}
+}

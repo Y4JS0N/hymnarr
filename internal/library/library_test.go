@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -349,6 +350,14 @@ func TestOnAlbumOfAnotherEdition(t *testing.T) {
 		files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: []float64{180, 190, 211, 230, 240}[i]})
 	}
 	agrees := func() []match.Placed { return append(lists[:3:3], place("Thunder", 4, 230)) }
+	// Two codes that differ say that these are two songs.
+	coded := slices.Clone(files)
+	coded[2].Title, coded[2].ISRC = "Love Story", "B"
+	love := place("Love Song", 3, 210)
+	love.ISRC = "A"
+	if at, ok := New(coded).OnAlbum("Rivers", "Band", 1, love, lists, agrees); ok {
+		t.Errorf("%q counts as Love Song", at)
+	}
 	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, agrees); !ok || at != "Schwanensee" {
 		t.Errorf("found %q", at)
 	}

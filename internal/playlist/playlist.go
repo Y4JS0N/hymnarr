@@ -169,6 +169,14 @@ func rests(kind string) time.Duration {
 	return 30 * 24 * time.Hour
 }
 
+// old says whether a version that did not keep the ids of albums read the list,
+// and a song that still waits may need its album.
+func (l *List) old() bool {
+	return slices.ContainsFunc(l.Songs, func(x *Song) bool {
+		return x.Link == "" && x.Album != "" && x.AlbumID == "" && !x.Left && !x.Named && (x.State == "" || x.State == Failed || x.State == NoMatch)
+	})
+}
+
 // Run reads every source, finds what is already in the library and downloads
 // the rest.
 func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
@@ -190,7 +198,7 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 		}
 		// Below zero the clock was set back since, and nothing would be read
 		// until it caught up.
-		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
+		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) && !l.old() || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
 			continue
 		}
 		if id := upload.Single(src.Link); id != "" {
