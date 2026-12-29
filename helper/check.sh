@@ -9,6 +9,8 @@ run() { docker run --rm --network none --user "$(id -u):$(id -g)" -v "$dir/music
 run yt-dlp --version
 run deno --version
 run python -c 'import mutagen, curl_cffi, yt_dlp_ejs'
+here=$(cd "$(dirname "$0")" && pwd)
+docker run --rm --network none -v "$here:/helper:ro" -v "$here/../web:/web:ro" --entrypoint deno "$image" run --allow-read /helper/page_test.js /web
 run ffmpeg -loglevel error -f lavfi -i sine=duration=1 -metadata title=Test -metadata artist=Test /music/test.opus
 
 docker run -d --name "$name" --network none --user "$(id -u):$(id -g)" \

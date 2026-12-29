@@ -34,6 +34,8 @@ type Getter struct {
 	Lyrics string // LRCLIB address; empty means the public one
 	// Genres names the genres of a song; it may be nil.
 	Genres func(ctx context.Context, t spotify.Track) []string
+	// Album lists all songs on the album of a song; it may be nil.
+	Album func(ctx context.Context, t spotify.Track) ([]spotify.Track, error)
 }
 
 // Report says what was done for one song.
@@ -57,7 +59,7 @@ func (g *Getter) Get(ctx context.Context, t spotify.Track, beside []spotify.Trac
 	}); ok {
 		return n.Report, nil
 	}
-	found, err := Find(ctx, g.Search, match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}, &Place{t, beside}, not...)
+	found, err := Find(ctx, g.Search, match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}, &Place{t, beside, g.Album}, not...)
 	r := Report{Source: found}
 	if err != nil {
 		return r, err

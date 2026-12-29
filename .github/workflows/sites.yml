@@ -1,0 +1,21 @@
+name: Sites
+# The tests use made-up answers, so once a week this asks the real sites whether
+# they still answer as expected. It is not needed for merging.
+on:
+  schedule: [{ cron: "41 5 * * 3" }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  sites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27", cache: false }
+      - name: YouTube Music
+        run: REAL_SITES=1 go test -v -count=1 -run TestRealSite ./internal/ytmusic
+      - name: Links
+        if: always()
+        run: docker build -q -f helper/Dockerfile -t helper . && helper/sites.sh helper

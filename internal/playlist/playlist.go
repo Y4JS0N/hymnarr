@@ -607,7 +607,7 @@ func (s *Syncer) get(ctx context.Context, x *Song) error {
 // beside are the other songs of the same album on any list. An album that came
 // out twice under one name has two dates.
 func (s *Syncer) beside(x *Song) (out []spotify.Track) {
-	if x.Link != "" || x.Album == "" || x.Number <= 0 {
+	if x.Link != "" || x.Album == "" || x.Number <= 0 || len(x.Artists) == 0 {
 		return nil
 	}
 	seen := map[string]bool{x.ID: true}

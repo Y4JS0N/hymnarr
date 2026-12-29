@@ -1,6 +1,7 @@
 package playlist
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Y4JS0N/hymnarr/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
 )
 
 // names are what the song may be searched by, or nil: a doubtful name could
@@ -120,7 +122,9 @@ func (s *Syncer) look(x *Song) {
 	want := x.names()
 	path, ok := s.Library.Upload(x.ID)
 	if !ok && want != nil {
-		path, ok = s.Library.Find(*want)
+		if path, ok = s.Library.Find(*want); !ok {
+			path, ok = s.onAlbum(x)
+		}
 	}
 	waits := x.State == Got && s.waiting(x.Path)
 	var twin *Song
@@ -142,6 +146,24 @@ func (s *Syncer) look(x *Song) {
 	case twin != nil || s.State.Fetched[x.ID] || s.removed(x.ID, want):
 		x.State, x.Path = Gone, ""
 	}
+}
+
+// onAlbum looks for the song by its place among the other songs of its album.
+func (s *Syncer) onAlbum(x *Song) (string, bool) {
+	var beside []match.Placed
+	for _, t := range s.beside(x) {
+		if max(t.Disc, 1) == max(x.Disc, 1) && t.Number != x.Number {
+			beside = append(beside, placed(t))
+		}
+	}
+	if len(beside) < 3 {
+		return "", false
+	}
+	return s.Library.OnAlbum(x.Album, cmp.Or(x.AlbumArtist, x.Artists[0]), x.Disc, placed(x.Track.Track), beside)
+}
+
+func placed(t spotify.Track) match.Placed {
+	return match.Placed{Song: match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}, Place: t.Number}
 }
 
 // here notes where in the library the song is.

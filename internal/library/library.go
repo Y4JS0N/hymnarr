@@ -39,6 +39,10 @@ type File struct {
 	Upload  string   `json:"upload,omitempty"`  // the video it was made from
 	Spotify string   `json:"spotify,omitempty"` // the song it was fetched for, whatever its title says
 	Genres  []string `json:"genres,omitempty"`
+	Album   string   `json:"album,omitempty"`
+	Of      string   `json:"album_artist,omitempty"` // who the album is by
+	Number  int      `json:"number,omitempty"`
+	Disc    int      `json:"disc,omitempty"`
 	Error   string   `json:"error,omitempty"`
 	Form    int      `json:"form"` // which fields were read, see form
 
@@ -48,9 +52,9 @@ type File struct {
 // form goes up when more is read from the tags, so old notes are made anew.
 func form(path string) int {
 	if strings.EqualFold(filepath.Ext(path), ".wma") {
-		return 3
+		return 4
 	}
-	return 2
+	return 3
 }
 
 // karaoke albums often name the version nowhere but in the album.
@@ -61,6 +65,7 @@ type Library struct {
 	Files    []File
 	Skipped  []string // what could not be read and why, for the owner
 	prepared []match.Prepared
+	discs    map[disc][]int
 	paths    map[string]bool
 	uploads  map[string]int
 	genres   map[string]map[string]int // folded artist, genre, number of songs
@@ -68,7 +73,7 @@ type Library struct {
 }
 
 func New(files []File) *Library {
-	l := &Library{Files: files, paths: map[string]bool{}, uploads: map[string]int{}, genres: map[string]map[string]int{}}
+	l := &Library{Files: files, paths: map[string]bool{}, uploads: map[string]int{}, discs: map[disc][]int{}, genres: map[string]map[string]int{}}
 	for i, f := range files {
 		l.index(i, f)
 	}
@@ -89,11 +94,51 @@ func (l *Library) index(i int, f File) {
 			l.genres[artist][g]++
 		}
 	}
+	if by := cmp.Or(f.Of, strings.Join(f.Artists[:min(len(f.Artists), 1)], "")); f.Album != "" && f.Number > 0 && by != "" {
+		d := disc{filepath.Dir(f.Path), f.Album, by, max(f.Disc, 1)}
+		l.discs[d] = append(l.discs[d], i)
+	}
 	title := f.Title
 	if karaoke.MatchString(filepath.Base(filepath.Dir(f.Path))) {
 		title += " (Karaoke)"
 	}
 	l.prepared = append(l.prepared, match.Prepare(match.Song{Title: title, Artists: f.Artists, Seconds: f.Seconds, ISRC: f.ISRC}))
+}
+
+// disc is one disc of an album as it is on disk.
+type disc struct {
+	folder, album, by string
+	number            int
+}
+
+// OnAlbum finds a song by its place on the album, for a title that is written
+// in a way no rule knows. Beside are other songs on the same disc.
+func (l *Library) OnAlbum(album, by string, number int, want match.Placed, beside []match.Placed) (string, bool) {
+	if len(beside) < 3 {
+		return "", false
+	}
+	w := match.Prepare(match.Song{Title: album, Artists: []string{by}})
+	var all []disc
+	for d, files := range l.discs {
+		if len(files) > 3 && d.number == max(number, 1) && w.Score(match.Prepare(match.Song{Title: d.album, Artists: []string{d.by}})) >= match.Accept {
+			all = append(all, d)
+		}
+	}
+	slices.SortFunc(all, func(a, b disc) int { return strings.Compare(a.folder, b.folder) })
+	for _, d := range all {
+		var have []match.Prepared
+		var places, at []int
+		for _, i := range l.discs[d] {
+			if f := l.Files[i]; l.paths[f.Path] && l.prepared[i].Title != "" {
+				have, places, at = append(have, l.prepared[i]), append(places, f.Number), append(at, i)
+			}
+		}
+		// A file that was fetched for another song of Spotify is that one.
+		if i := match.InPlace(want, beside, have, places); i >= 0 && l.Files[at[i]].Spotify == "" {
+			return l.Files[at[i]].Path, true
+		}
+	}
+	return "", false
 }
 
 // Remove forgets a song that is no longer on disk.

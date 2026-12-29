@@ -73,8 +73,8 @@ func sameWay(folder, state string) error {
 
 func tools() (*fetch.Getter, *spotify.Client) {
 	client := route.Client(30 * time.Second)
-	return &fetch.Getter{HTTP: client, Search: &ytmusic.Client{HTTP: client}, Tagger: "/usr/local/lib/tag.py"},
-		&spotify.Client{ID: os.Getenv("SPOTIFY_CLIENT_ID"), Secret: os.Getenv("SPOTIFY_CLIENT_SECRET"), HTTP: client}
+	sp := &spotify.Client{ID: os.Getenv("SPOTIFY_CLIENT_ID"), Secret: os.Getenv("SPOTIFY_CLIENT_SECRET"), HTTP: client}
+	return &fetch.Getter{HTTP: client, Search: &ytmusic.Client{HTTP: client}, Tagger: "/usr/local/lib/tag.py", Album: sp.Album}, sp
 }
 
 func get(ctx context.Context, link, dir string, known upload.Artists) error {

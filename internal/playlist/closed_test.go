@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
@@ -147,5 +148,31 @@ func TestLookedUpSongsDoNotUseUpTheLimit(t *testing.T) {
 	l.Remote, l.Limit = named{l.site, artist}, 4
 	if asked, c := l.run(t, nil); asked != "a b x y" || c.Here != 2 {
 		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+// A song of the library under another title is found by its place on the album.
+func TestASongIsKnownByItsPlaceOnTheAlbum(t *testing.T) {
+	var songs []upload.Track
+	var files []library.File
+	for i, n := range []string{"Morning", "Candle", "Swan Lake", "Thunder", "Velvet"} {
+		x := song(n, n)
+		x.Album, x.AlbumArtist, x.Number, x.Disc, x.Seconds = "Rivers", "Band", i+1, 1, 200+float64(10*i)
+		songs = append(songs, x)
+		f := file("Band/Rivers/"+n+".mp3", n)
+		f.Album, f.Number, f.Seconds = "Rivers", i+1, x.Seconds
+		files = append(files, f)
+	}
+	files[2].Title = "Schwanensee"
+	l := newLab(t, songs...)
+	l.Library = library.New(files)
+	if asked, c := l.run(t, nil); asked != "" || c.Here != 5 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	// Without the others of the album nobody can know.
+	l = newLab(t, songs[2])
+	l.Library = library.New(files)
+	if asked, _ := l.run(t, nil); asked != "Swan Lake" {
+		t.Errorf("alone asked for %q", asked)
 	}
 }

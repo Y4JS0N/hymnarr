@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -76,12 +77,39 @@ func TestFindOnTheAlbum(t *testing.T) {
 			tracks = c.change(tracks)
 		}
 		f := fake{"albums": {{Title: "Rivers (Karaoke Version)", Artists: band, Release: "sung"}, {Title: "Rivers (Deluxe Edition)", Artists: band, Release: "album"}}, "album": tracks}
-		got, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside})
+		got, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside, nil})
 		if (err == nil && got.ID == "right") != c.found || err == nil && !c.found {
 			t.Errorf("%s: %+v %v", c.what, got, err)
 		}
-		if _, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside}, "right"); err == nil {
+		if _, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside, nil}, "right"); err == nil {
 			t.Errorf("%s: a person had turned it down", c.what)
 		}
+	}
+}
+
+// With too few songs of the album on the lists, the whole album is asked for.
+func TestFindAsksForTheAlbum(t *testing.T) {
+	band := []string{"Band"}
+	var all []spotify.Track
+	var tracks []ytmusic.Result
+	for i, n := range []string{"Morning", "Candle", "Swan Lake", "Thunder", "Velvet"} {
+		s := spotify.Track{ID: n, Title: n, Artists: band, Album: "Rivers", AlbumArtist: "Band", Number: i + 1, Disc: 1, Seconds: 201 + float64(i)}
+		all = append(all, s)
+		tracks = append(tracks, ytmusic.Result{ID: n, Title: n, Artists: band, Seconds: s.Seconds, Place: i + 1})
+	}
+	tracks[2].Title = "Schwanensee"
+	f := fake{"albums": {{Title: "Rivers", Artists: band, Release: "album"}}, "album": tracks}
+	want := match.Song{Title: "Swan Lake", Artists: band, Seconds: 203}
+	asked := 0
+	ask := func(context.Context, spotify.Track) ([]spotify.Track, error) { asked++; return all, nil }
+	if got, err := Find(context.Background(), f, want, &Place{all[2], all[:1], ask}); err != nil || got.ID != "Swan Lake" || asked != 1 {
+		t.Errorf("%+v %v, asked %d times", got, err, asked)
+	}
+	if got, err := Find(context.Background(), f, want, &Place{all[2], all, ask}); err != nil || got.ID != "Swan Lake" || asked != 1 {
+		t.Errorf("with enough known: %+v %v, asked %d times", got, err, asked)
+	}
+	fails := func(context.Context, spotify.Track) ([]spotify.Track, error) { return nil, errors.New("offline") }
+	if _, err := Find(context.Background(), f, want, &Place{all[2], nil, fails}); !errors.Is(err, ErrNoMatch) {
+		t.Errorf("without an answer: %v", err)
 	}
 }

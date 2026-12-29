@@ -96,6 +96,19 @@ func (c *Client) onAlbum(ctx context.Context, a album) ([]track, error) {
 	return songs, nil
 }
 
+// Album lists all songs on the album t is on.
+func (c *Client) Album(ctx context.Context, t Track) ([]Track, error) {
+	if t.AlbumID == "" { // read by a version that did not keep it
+		return nil, nil
+	}
+	songs, err := c.onAlbum(ctx, album{ID: t.AlbumID})
+	l := List{}
+	for _, s := range songs {
+		l.add(s, &album{ID: t.AlbumID, Name: t.Album, Date: t.Date, Artists: []named{{t.AlbumArtist}}})
+	}
+	return l.Tracks, err
+}
+
 // complete adds the ISRC, which an album's list of songs leaves out. The quota
 // counts every song asked for, so the answers are kept too.
 func (c *Client) complete(ctx context.Context, songs []track) error {

@@ -98,6 +98,8 @@ Then remove the HolyArrs container and start it again with your usual command pl
 
 **Something wrong?** `docker compose logs hymnarr-helper` (or `docker logs hymnarr-helper`) says what. "Cannot write to the folder" and "the settings cannot be read" mostly mean that the two run as different users.
 
+**"The site is refusing this internet address"?** Bandcamp and others turn away some addresses, often those of a VPN. Hymnarr does not try to get around that; it asks again with each sync.
+
 **"Could not read part of the library"?** The page names what the helper may not read. It goes on without those folders, and songs it knew there still count as yours. Give its user the right to read them. If too much is locked, it downloads nothing until you do. Recycle bins and other system folders of a NAS, such as `#recycle` and `@eaDir`, are passed over, and so is everything that starts with a dot. Hymnarr does not follow links inside the music folder: if an artist folder is only a link to another place, the first two new songs for it wait in the inbox, and the rest are not downloaded until it is a real folder.
 
 **White page, or "could not load its own files"?** A login page in front of HolyArrs, such as Authelia or Tinyauth, stops the page's files: HolyArrs shows plugin pages in a closed frame, which sends no login cookies. Let the path `/api/v1/plugin-page-files/` through without that login. HolyArrs protects those files with a random address of its own.
@@ -135,7 +137,7 @@ These go to the end of `command` (the end of the `docker run` line, or Post Argu
 
 `go test ./...` needs nothing else. The plugin is in the root folder, the helper in `cmd/helper` and `helper`.
 
-- **Helper:** `docker build -f helper/Dockerfile -t hymnarr-helper .`, then `helper/check.sh hymnarr-helper` starts it once without internet.
+- **Helper:** `docker build -f helper/Dockerfile -t hymnarr-helper .`, then `helper/check.sh hymnarr-helper` starts it once without internet and tries the page in both languages. `helper/sites.sh hymnarr-helper` reads a link from each real site; GitHub does that each week.
 - **Plugin:** `CGO_ENABLED=0 go build -o plugin .`, put it with `holyarrs-plugin.json` and `icon.svg` into `<config>/plugins/_dev/hymnarr/`, and turn on developer mode on the Plugins page, install it there and choose `/desk`.
 - **Images:** GitHub builds `:edge` from main, and `:latest` from the newest version tag.
 

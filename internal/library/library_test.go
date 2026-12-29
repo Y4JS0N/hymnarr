@@ -238,6 +238,85 @@ func TestReader(t *testing.T) {
 	}
 }
 
+// The place on the album is read from every kind of tag.
+func TestReaderAlbum(t *testing.T) {
+	if exec.Command("python3", "-c", "import mutagen").Run() != nil || exec.Command("ffmpeg", "-version").Run() != nil {
+		t.Skip("needs mutagen and ffmpeg")
+	}
+	l := newLab(t)
+	l.Reader, _ = filepath.Abs("../../helper/scan.py")
+	for _, ext := range []string{"opus", "mp3", "m4a", "flac", "wma"} {
+		p := filepath.Join(l.root, "song."+ext)
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-metadata", "title=One", "-metadata", "artist=Band", "-metadata", "album=Rivers",
+			"-metadata", "album_artist=The Band", "-metadata", "track=3/12", "-metadata", "disc=2/2", p).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+	}
+	lib, _ := l.scan(nil)
+	if len(lib.Files) != 5 {
+		t.Fatalf("%+v", lib.Files)
+	}
+	for _, f := range lib.Files {
+		if f.Album != "Rivers" || f.Of != "The Band" || f.Number != 3 || f.Disc != 2 {
+			t.Errorf("%s: %q by %q, number %d of disc %d", f.Path, f.Album, f.Of, f.Number, f.Disc)
+		}
+	}
+}
+
+func TestOnAlbum(t *testing.T) {
+	names := []string{"Morning", "Candle", "Schwanensee", "Thunder", "Velvet"}
+	place := func(title string, n int, code string) match.Placed {
+		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: 200 + float64(n), ISRC: code}, Place: n}
+	}
+	beside := []match.Placed{place("Morning", 1, ""), place("Candle", 2, ""), place("Thunder", 4, ""), place("Velvet", 5, "")}
+	for _, c := range []struct {
+		what   string
+		change func(files []File) []File
+		want   match.Placed
+		found  bool
+	}{
+		{"another language", nil, place("Swan Lake", 3, "A"), true},
+		{"one song is not in the library", func(f []File) []File { return f[:4] }, place("Swan Lake", 3, ""), true},
+		{"it is not in the library", func(f []File) []File { return append(f[:2:2], f[3:]...) }, place("Swan Lake", 3, ""), false},
+		{"too little of the album", func(f []File) []File { return f[1:4] }, place("Swan Lake", 3, ""), false},
+		{"another album", func(f []File) []File {
+			for i := range f {
+				f[i].Album = "Rivers (Live)"
+			}
+			return f
+		}, place("Swan Lake", 3, ""), false},
+		{"another disc", func(f []File) []File {
+			for i := range f {
+				f[i].Disc = 2
+			}
+			return f
+		}, place("Swan Lake", 3, ""), false},
+		{"another length", func(f []File) []File { f[2].Seconds = 210; return f }, place("Swan Lake", 3, ""), false},
+		{"another code", func(f []File) []File { f[2].ISRC = "B"; return f }, place("Swan Lake", 3, "A"), false},
+		{"fetched for another song", func(f []File) []File { f[2].Spotify = "x"; return f }, place("Swan Lake", 3, ""), false},
+		{"another version", func(f []File) []File { f[2].Title = "Schwanensee (Live)"; return f }, place("Swan Lake", 3, ""), false},
+	} {
+		var files []File
+		for i, n := range names {
+			files = append(files, File{Path: "Band/Rivers/" + n + ".flac", Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: 201 + float64(i)})
+		}
+		if c.change != nil {
+			files = c.change(files)
+		}
+		l := New(files)
+		at, ok := l.OnAlbum("Rivers", "Band", 1, c.want, beside)
+		if ok != c.found || ok && at != "Band/Rivers/Schwanensee.flac" {
+			t.Errorf("%s: %q %v", c.what, at, ok)
+		}
+		if ok {
+			l.Remove(at)
+			if at, ok := l.OnAlbum("Rivers", "Band", 1, c.want, beside); ok {
+				t.Errorf("%s: found %q after it was removed", c.what, at)
+			}
+		}
+	}
+}
+
 func TestPresent(t *testing.T) {
 	l := New([]File{{Path: "a"}, {Path: "b"}, {Path: "c"}})
 	l.Remove("a")
