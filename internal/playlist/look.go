@@ -166,7 +166,16 @@ func (s *Syncer) onAlbum(x *Song) (string, bool) {
 		if s.Album == nil {
 			return nil
 		}
-		return near(s.Album(x.Track.Track))
+		all := s.Album(x.Track.Track)
+		out := near(all)
+		for _, t := range all {
+			if max(t.Disc, 1) != max(x.Disc, 1) {
+				p := placed(t)
+				p.Place = 0
+				out = append(out, p)
+			}
+		}
+		return out
 	})
 }
 

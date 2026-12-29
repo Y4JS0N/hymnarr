@@ -89,7 +89,13 @@ func (p *Place) in(ctx context.Context, beside []spotify.Track, tracks []ytmusic
 			return nil
 		}
 		all, _ := p.All(ctx, p.Song)
-		return placed(p.near(all))
+		out := placed(p.near(all))
+		for _, t := range all {
+			if max(t.Disc, 1) != max(p.Song.Disc, 1) {
+				out = append(out, match.Placed{Song: song(t)})
+			}
+		}
+		return out
 	}
 	i := match.InPlace(match.Placed{Song: song(p.Song), Place: p.Song.Number}, placed(beside), have, places, whole)
 	if i < 0 {

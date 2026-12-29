@@ -5,7 +5,8 @@ import (
 	"slices"
 )
 
-// Placed is a song with its number on one disc of an album.
+// Placed is a song with its number on one disc of an album, or 0 if it is on
+// another disc than the wanted one.
 type Placed struct {
 	Song
 	Place int
@@ -16,7 +17,7 @@ type Placed struct {
 // rule knows: when the other songs are all where they should be, the one in
 // this song's place with its length is this song. Songs of beside may be
 // missing from have, as a library need not hold the whole album. Whole returns
-// all other songs of the disc, or nothing, and may be nil. It is asked only when
+// all other songs of the album, or nothing, and may be nil. It is asked only when
 // no name fits and the place has to decide, as another edition may have a song
 // there that beside lacks.
 func InPlace(want Placed, beside []Placed, have []Prepared, places []int, whole func() []Placed) int {
@@ -27,7 +28,19 @@ func InPlace(want Placed, beside []Placed, have []Prepared, places []int, whole 
 	if whole == nil {
 		return -1
 	}
-	i, _ = inPlace(want, whole(), have, places, true)
+	var disc, others []Placed
+	for _, p := range whole() {
+		if p.Place > 0 {
+			disc = append(disc, p)
+		} else {
+			others = append(others, p)
+		}
+	}
+	i, _ = inPlace(want, disc, have, places, true)
+	// Files without disc numbers may be of any disc.
+	if i >= 0 && slices.ContainsFunc(others, func(p Placed) bool { w := Prepare(p.Song); return w.score(&have[i]) >= Accept }) {
+		return -1
+	}
 	return i
 }
 
@@ -58,7 +71,16 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 	}
 	against := 0
 	for k, b := range beside {
-		if at[k] >= 0 && places[at[k]]-b.Place != shift || at[k] < 0 && slices.Contains(places, b.Place+shift) {
+		if at[k] >= 0 {
+			if places[at[k]]-b.Place != shift {
+				against++
+			}
+			continue
+		}
+		// Where one title is translated others are too, so a song of the same
+		// length in the place of this one does not speak against the album.
+		i := slices.Index(places, b.Place+shift)
+		if i >= 0 && (taken[i] || !(b.Seconds > 0 && math.Abs(b.Seconds-have[i].Seconds) <= 2)) {
 			against++
 		}
 	}

@@ -384,6 +384,31 @@ func TestOnAlbumOfTwoDiscs(t *testing.T) {
 	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, first[2], beside, func() []match.Placed { return beside }); ok {
 		t.Errorf("%q counts as Love Song", at)
 	}
+	// Of the second disc only the song with the same number is there.
+	files = slices.DeleteFunc(files, func(f File) bool { return int(f.Seconds)%2 == 1 && f.Title != "Love Story" })
+	album := append(slices.Clone(beside), match.Placed{Song: match.Song{Title: "Love Story", Artists: []string{"Band"}, Seconds: 241}})
+	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, first[2], beside, func() []match.Placed { return album }); ok {
+		t.Errorf("%q counts as Love Song, with one song of the second disc", at)
+	}
+}
+
+// Where one title of an album is translated, others are too.
+func TestOnAlbumOfTranslatedTitles(t *testing.T) {
+	names := []string{"Morning", "Candle", "Swan Lake", "Thunder", "Velvet", "Nutcracker", "Compass", "Harbour"}
+	files, songs := []File{}, []match.Placed{}
+	for i, n := range names {
+		songs = append(songs, match.Placed{Song: match.Song{Title: n, Artists: []string{"Band"}, Seconds: 200 + float64(10*i)}, Place: i + 1})
+		if other := map[string]string{"Swan Lake": "Schwanensee", "Nutcracker": "Der Nussknacker"}[n]; other != "" {
+			n = other
+		}
+		files = append(files, File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: 200 + float64(10*i)})
+	}
+	for i, want := range map[int]string{2: "Schwanensee", 5: "Der Nussknacker"} {
+		others := slices.Delete(slices.Clone(songs), i, i+1)
+		if at, ok := New(files).OnAlbum("Rivers", "Band", 1, songs[i], others, func() []match.Placed { return others }); !ok || at != want {
+			t.Errorf("%s is %q", songs[i].Title, at)
+		}
+	}
 }
 
 func TestPresent(t *testing.T) {
