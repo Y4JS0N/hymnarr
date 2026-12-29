@@ -112,3 +112,21 @@ func TestRetryForgetsTheError(t *testing.T) {
 		t.Errorf("%q %q", x.State, x.Error)
 	}
 }
+
+func TestAPickedUploadIsNotHeldByTheOldArtist(t *testing.T) {
+	l := newLab(t, sounds("a"), sounds("b"), sounds("c"), sounds("d"))
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "A")); err != nil {
+		t.Fatal(err)
+	}
+	artist := map[string]string{"a": "A", "b": "A", "c": "A", "d": "A"}
+	l.Remote = named{l.site, artist}
+	if asked, _ := l.run(t, nil); asked != "a b" {
+		t.Fatalf("asked for %q", asked)
+	}
+	l.do(t, Ask{Do: Pick, Song: "c", Link: "https://youtu.be/abcdefghijk"}, true)
+	artist["c"] = "Other"
+	if asked, c := l.run(t, nil); asked != "c" || c.Here != 1 {
+		t.Errorf("then asked for %q: %+v", asked, c)
+	}
+}

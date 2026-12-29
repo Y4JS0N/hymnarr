@@ -74,6 +74,7 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 			return false, errors.New("this song needs no upload")
 		}
 		x.Pick, x.State, x.Error, x.Tries, x.Next, again = id, "", "", 0, time.Time{}, true
+		x.Artist = "" // the picked upload may be by another one
 	case Refuse:
 		if x.Offer == nil {
 			return false, errors.New("this song has no upload to turn down")
