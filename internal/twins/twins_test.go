@@ -38,6 +38,10 @@ func TestFind(t *testing.T) {
 		{"with is part of the title", file("a/1", "Dancing With The Devil", 200, "Band"), file("b/1", "Dancing With A Stranger", 200, "Band"), false},
 		{"demo", file("a/1", "Blue Gangsta", 254, "Michael Jackson"), file("b/1", "Blue Gangsta (Original Version)", 257, "Michael Jackson"), false},
 		{"clean", file("a/1", "Psst! (Clean)", 254, "Band"), file("b/1", "Psst! (Explicit)", 254, "Band"), false},
+		{"clean in Spanish", file("a/1", "Psst! (Versión Limpia)", 254, "Band"), file("b/1", "Psst! (Explicit)", 254, "Band"), false},
+		{"clean in Portuguese", file("a/1", "Psst! (Versão Limpa 2019)", 254, "Band"), file("b/1", "Psst!", 254, "Band"), false},
+		{"both clean", file("a/1", "Psst! (Versión Limpia)", 254, "Band"), file("b/1", "Psst! (Versión Limpia)", 254, "Band"), true},
+		{"noise in Spanish", file("a/1", "Hello (Versión del Álbum)", 200, "Adele"), file("b/1", "Hello", 200, "Adele"), true},
 		{"two songs of one album", file("a/14 The Greatest.mp3", "The Greatest", 210, "Sia"), file("a/19 The Greatest.mp3", "The Greatest (feat. Kendrick Lamar)", 210, "Sia"), false},
 	} {
 		if got := Find([]library.File{c.a, c.b}); (len(got) == 1) != c.same {

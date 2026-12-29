@@ -99,7 +99,8 @@ var inNote = phrases(
 	[2]string{`\b(edicion|edicao|edition|edizione)\s+(super\s+)?(deluxe|de\s+lujo|de\s+luxo|de\s+luxe)\b`, "deluxe edition"},
 	[2]string{`\b(pista|faixa|titre|piste|traccia|tema)\s+(bonus|extra|adicional)\b`, "bonus track"},
 	[2]string{`\b(album|single|video)-?(version|fassung)\b`, "$1 version"},
-	[2]string{`^\s*` + form + `\s+((del?|do|da|dell)\b\s*(l?['’]\s*|la\s+)?|d['’])?(album|single|sencillo|singolo|(lyrics?\s+)?video(clip)?(\s+oficial)?|oficial|officielle|ufficiale|completa|complete|integrale?|explicit[ae]?|clean|limpi?a|full|lyrics?|lp|(super\s+)?deluxe|remaster(ed)?)(\s+(remaster(ed)?|\d{4}|hd|hq|4k))*\s*$`, "album version"},
+	[2]string{`^\s*` + form + `\s+(clean|limpi?a)((\s+(remaster(ed)?|\d{4}|hd|hq|4k))*)\s*$`, "clean version$3"},
+	[2]string{`^\s*` + form + `\s+((del?|do|da|dell)\b\s*(l?['’]\s*|la\s+)?|d['’])?(album|single|sencillo|singolo|(lyrics?\s+)?video(clip)?(\s+oficial)?|oficial|officielle|ufficiale|completa|complete|integrale?|explicit[ae]?|full|lyrics?|lp|(super\s+)?deluxe|remaster(ed)?)(\s+(remaster(ed)?|\d{4}|hd|hq|4k))*\s*$`, "album version"},
 	// Without "del" it is the style.
 	[2]string{`^\s*` + form + `\s+(del|do)\s+disco\s*$`, "album version"},
 	[2]string{`\b(original|kurz|neu|studio|club|film)-?fassung\b|\b(original|kurz|studio|club|film)version\b`, "$1$2 version"},

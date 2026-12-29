@@ -64,6 +64,9 @@ type Song struct {
 type Known struct {
 	brainz.Recording
 	Sure []string `json:"sure,omitempty"`
+	// Open is set when the file is gone and MusicBrainz has not said since then
+	// whether the recording has another id or code now.
+	Open bool `json:"open,omitempty"`
 }
 
 // List is a source and all songs it ever held, in the source's order.
@@ -434,6 +437,16 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			continue
 		}
 		now := due(x, e.list)
+		if s.lost(x) {
+			if s.between("look for " + x.name()) {
+				return ErrStopped
+			}
+			// Notes were read, so a person may want it back or have dropped the link.
+			if s.lost(x) && (!e.list.Off || x.kept()) {
+				s.lookFor(x)
+			}
+			now = due(x, e.list)
+		}
 		if x.Left && (x.State == "" || x.State == Failed || x.State == NoMatch) && !x.asked() { // another playlist may still want it
 			c.count(x)
 			continue

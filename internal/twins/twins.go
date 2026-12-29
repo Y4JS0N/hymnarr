@@ -144,7 +144,7 @@ var (
 // is no guest here: "Easy On Me (With Chris Stapleton)" was sung anew.
 func key(title string) string {
 	empty := func(s string) bool {
-		return match.IsNoise(s) && !telling.MatchString(s) || strings.TrimSpace(guest.ReplaceAllString(s, "")) == ""
+		return match.IsNoise(s) && !telling.MatchString(match.English(s)) || strings.TrimSpace(guest.ReplaceAllString(s, "")) == ""
 	}
 	title = brackets.ReplaceAllStringFunc(title, func(m string) string {
 		if empty(m[1 : len(m)-1]) {
