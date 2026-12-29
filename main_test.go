@@ -155,3 +155,25 @@ func TestSettings(t *testing.T) {
 		t.Error("a lost proxy must not become a straight connection")
 	}
 }
+
+// While HolyArrs refuses or talks nonsense the page is not given up.
+func TestPollGoesOnAfterErrors(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	asked := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch asked++; {
+		case r.Method == "POST":
+			stop()
+		case asked == 1:
+			w.WriteHeader(401)
+		default:
+			_, _ = w.Write([]byte(`{"id":"j1","op":"file","payload":{"path":"index.html"}}`))
+		}
+	}))
+	defer s.Close()
+	(&plugin{target: s.URL, token: "key", http: s.Client()}).poll(ctx)
+	if asked != 3 {
+		t.Errorf("asked %d times", asked)
+	}
+}

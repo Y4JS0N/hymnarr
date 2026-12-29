@@ -72,3 +72,38 @@ func TestVersion(t *testing.T) {
 		t.Error(v)
 	}
 }
+
+func TestChangedAnswers(t *testing.T) {
+	answer := `{"contents":[{"messageRenderer":{"text":"No results"}}]}`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, answer) }))
+	defer s.Close()
+	c := &Client{HTTP: s.Client(), Base: s.URL}
+	if got, err := c.Search(context.Background(), "x", Songs); err != nil || len(got) != 0 {
+		t.Errorf("nothing found: %v %v", got, err)
+	}
+	answer = `{"contents":[{"musicResponsiveListItemRenderer":{"newColumns":[]}}]}`
+	if _, err := c.Search(context.Background(), "x", Songs); err == nil {
+		t.Error("rows without songs passed for no match")
+	}
+}
+
+// Rows that cannot be played are an honest answer, and the search goes on.
+func TestRowsWithoutASong(t *testing.T) {
+	col := `"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Hello"}]}}}]`
+	song := `{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"one"},` + col + `}}`
+	for name, c := range map[string]struct {
+		rows    string
+		changed bool
+	}{
+		"not for sale":   {`{"musicResponsiveListItemRenderer":{` + col + `}}`, false},
+		"no length":      {song, false},
+		"never a length": {song + `,` + song + `,` + song, true},
+		"no names":       {`{"musicResponsiveListItemRenderer":{"newColumns":[]}}`, true},
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"contents":[`+c.rows+`]}`) }))
+		if _, err := (&Client{HTTP: s.Client(), Base: s.URL}).Search(context.Background(), "x", Songs); (err != nil) != c.changed {
+			t.Errorf("%s: %v", name, err)
+		}
+		s.Close()
+	}
+}

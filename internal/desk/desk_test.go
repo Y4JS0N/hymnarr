@@ -1,6 +1,7 @@
 package desk
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,5 +116,30 @@ func TestRepeat(t *testing.T) {
 	}
 	if s.Repeat(make([]twins.Group, mostTwins+7)); len(s.Twins) != mostTwins || s.Double != mostTwins+7 {
 		t.Errorf("%d of %d", len(s.Twins), s.Double)
+	}
+}
+
+func TestANoteThatStays(t *testing.T) {
+	dir := t.TempDir()
+	for _, id := range []string{"aaaaaaaa", "bbbbbbbb"} {
+		if err := Leave(dir, id, playlist.Ask{Do: "sync"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := filepath.Join(dir, notes)
+	if err := os.Chmod(at, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(at, 0o755)
+	if os.Getuid() == 0 {
+		t.Skip("root may remove everything")
+	}
+	stuck := 0
+	if err := Take(dir, func(_ string, _ playlist.Ask, err error) {
+		if errors.Is(err, ErrStuck) {
+			stuck++
+		}
+	}); err != nil || stuck != 2 {
+		t.Errorf("%d stuck, %v", stuck, err)
 	}
 }

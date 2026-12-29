@@ -1,6 +1,7 @@
 package library
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Y4JS0N/hymnarr/internal/match"
 )
@@ -21,7 +23,11 @@ for line in sys.stdin:
     open(os.environ["RUNS"], "a").write("x")
     text = open(p).read()
     if text in ("away", "junk"):
-        print(json.dumps({"path": p, "error": text, "unread": text == "away"}))
+        print(json.dumps({"path": p, "error": text, "failed": "unread" if text == "away" else ""}))
+    elif text == "odd":
+        print(json.dumps({"path": p, "title": "Odd", "seconds": float("nan")}))
+    elif text == "long":
+        print(json.dumps({"path": p, "title": "x" * (5 << 20)}))
     else:
         print(json.dumps({"path": p, "title": os.path.basename(p)[:-5], "artists": ["Band"], "seconds": 1}))
 `
@@ -223,7 +229,7 @@ func TestReader(t *testing.T) {
 		}
 		songs = append(songs, p)
 	}
-	l.scan(ErrUnread)
+	l.scan(ErrClosed)
 	for _, p := range songs {
 		os.Chmod(p, 0o644)
 	}
@@ -270,5 +276,342 @@ func TestKaraokeAlbum(t *testing.T) {
 	want.Title = "Song"
 	if at, _ := New(files).Find(want); at != files[1].Path {
 		t.Errorf("found %q", at)
+	}
+}
+
+// lock takes the right to a folder or file away until the test ends.
+func (l *lab) lock(mode os.FileMode, names ...string) (unlock func()) {
+	l.Helper()
+	if os.Getuid() == 0 {
+		l.Skip("root may read everything")
+	}
+	unlock = func() {
+		for _, n := range names {
+			os.Chmod(filepath.Join(l.root, n), 0o755)
+		}
+	}
+	for _, n := range names {
+		if err := os.Chmod(filepath.Join(l.root, n), mode); err != nil {
+			l.Fatal(err)
+		}
+	}
+	l.Cleanup(unlock)
+	return unlock
+}
+
+// put writes songs under their own paths.
+func (l *lab) put(names ...string) {
+	for _, n := range names {
+		l.write(filepath.Join(l.root, n), "")
+	}
+}
+
+func TestScanLockedFolder(t *testing.T) {
+	for name, mode := range map[string]os.FileMode{"closed": 0, "names only": 0o444} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t)
+			l.put("Band/Album/One.opus", "Band/Two.opus", "Other/Three.opus", "Bandit/Four.opus")
+			l.scan(nil)
+			unlock := l.lock(mode, "Band")
+			for range 2 { // it must stay known for longer than one scan
+				lib, _ := l.scan(nil)
+				if len(lib.Files) != 4 || !l.finds(lib, "One") || !l.finds(lib, "Two") || !lib.Has("Band/Two.opus") || len(lib.Skipped) == 0 || !strings.Contains(lib.Skipped[0], "Band: permission denied") {
+					t.Fatalf("%+v %q", lib.Files, lib.Skipped)
+				}
+				if !There(l.root, lib.Files) {
+					t.Fatal("the disk counts as gone")
+				}
+			}
+			// What went from a folder that can be read is gone.
+			os.Remove(filepath.Join(l.root, "Other", "Three.opus"))
+			if lib, _ := l.scan(nil); l.finds(lib, "Three") {
+				t.Error("a removed song is still known")
+			}
+			unlock()
+			os.Remove(filepath.Join(l.root, "Band", "Two.opus"))
+			if lib, n := l.scan(nil); n != 0 || l.finds(lib, "Two") || !l.finds(lib, "One") || len(lib.Skipped) != 0 {
+				t.Errorf("read %d: %+v %q", n, lib.Files, lib.Skipped)
+			}
+		})
+	}
+}
+
+func TestScanNewLockedFolder(t *testing.T) {
+	l := newLab(t)
+	l.put("Band/One.opus", "Locked/Two.opus", "lost+found/x")
+	l.lock(0, "Locked", "lost+found")
+	lib, _ := l.scan(nil)
+	if len(lib.Files) != 1 || len(lib.Skipped) != 1 || !strings.HasPrefix(lib.Skipped[0], "Locked:") || len(l.said) != 1 {
+		t.Fatalf("%+v %q %q", lib.Files, lib.Skipped, l.said)
+	}
+}
+
+func TestScanTooMuchIsLocked(t *testing.T) {
+	l := newLab(t)
+	l.New = true
+	l.put("lost+found/x")
+	l.lock(0, "lost+found")
+	l.scan(nil) // a new disk
+	os.Remove(l.memory)
+	l.put("Locked/One.opus")
+	unlock := l.lock(0, "Locked")
+	l.scan(ErrClosed) // no song at all, but not a new library either
+	unlock()
+
+	var names []string
+	for i := range aFew + 1 {
+		n := fmt.Sprintf("Band %d", i)
+		l.put(n+"/A.opus", n+"/B.opus", n+"/C.opus", n+"/D.opus")
+		names = append(names, n)
+	}
+	unlock = l.lock(0, names...)
+	l.scan(ErrClosed) // never seen, so they would be downloaded again
+	unlock()
+	l.scan(nil)
+	l.lock(0, names...)
+	l.scan(ErrClosed) // seen, but nearly all of them
+}
+
+func TestScanLockedRoot(t *testing.T) {
+	l := newLab(t)
+	l.songs("Song", 3, "")
+	l.scan(nil)
+	defer l.lock(0, ".")()
+	l.scan(os.ErrPermission)
+	if b, _ := os.ReadFile(l.memory); !strings.Contains(string(b), "Song 2") {
+		t.Error("the songs are forgotten")
+	}
+}
+
+func TestScanSystemFolders(t *testing.T) {
+	l := newLab(t)
+	l.put("#recycle/A.opus", "Band/@eaDir/B.opus/C.opus", "$Recycle.Bin/D.opus", "#snapshot/E.opus", "System Volume Information/F.opus",
+		"$uicideband/One.opus", "#1 Band/Two.opus", "@tist/Three.opus", "Recycle/Four.opus", "Band/lost+found/Five.opus", "Band/Lost+Found/Six.opus")
+	// An older version knew more songs in them than there are others.
+	var old []File
+	for i := range 40 {
+		old = append(old, File{Path: fmt.Sprintf("#recycle/%d.opus", i), Title: "Old"})
+	}
+	if err := Save(l.memory, old); err != nil {
+		t.Fatal(err)
+	}
+	if lib, _ := l.scan(nil); len(lib.Files) != 6 || l.finds(lib, "A") || l.finds(lib, "Old") {
+		t.Fatalf("%+v", lib.Files)
+	}
+	// A folder named for thrown out songs is read whatever its name.
+	lib, err := l.Removed(context.Background(), []string{filepath.Join(l.root, "#recycle")}, filepath.Join(l.state, "removed.json"))
+	if err != nil || !l.finds(lib, "A") {
+		t.Fatalf("%+v %v", lib, err)
+	}
+}
+
+func TestRemovedLockedFolder(t *testing.T) {
+	l := newLab(t)
+	l.put("Band/One.opus", "Two.opus")
+	for i := range 2 {
+		lib, err := l.Removed(context.Background(), []string{l.root}, l.memory)
+		if err != nil || !l.finds(lib, "One") || len(lib.Skipped) != i {
+			t.Fatalf("%+v %v", lib, err)
+		}
+		l.lock(0, "Band")
+	}
+	if !strings.Contains(l.said[0], "its 1 songs") {
+		t.Errorf("%q", l.said)
+	}
+}
+
+func TestScanKeepsNamesItCannotReadAnew(t *testing.T) {
+	l := newLab(t)
+	l.songs("Good", 20, "")
+	at := l.songs("Song", 1, "")[0]
+	l.scan(nil)
+	l.write(at, "away") // changed, and now the disk fails
+	for range 2 {
+		if lib, _ := l.scan(nil); !l.finds(lib, "Song 0") {
+			t.Fatal("the song has no name any more")
+		}
+	}
+	l.write(at, "junk, but fine")
+	if lib, n := l.scan(nil); n != 1 || !l.finds(lib, "Song 0") {
+		t.Fatalf("read %d", n)
+	}
+	// A scan that fails forgets nothing either.
+	l.songs("Away", aFew+1, "away")
+	os.Remove(at)
+	l.scan(ErrUnread)
+	if b, _ := os.ReadFile(l.memory); !strings.Contains(string(b), "Song 0") {
+		t.Error("a failed scan forgot a song")
+	}
+}
+
+// One answer that is no JSON must not stop the others, and one that is too
+// long must not leave the scan waiting for ever.
+func TestScanOddAnswers(t *testing.T) {
+	l := newLab(t)
+	l.songs("Good", 3, "")
+	l.songs("Odd", 1, "odd")
+	if lib, _ := l.scan(nil); !l.finds(lib, "Good 2") || len(lib.Skipped) != 1 {
+		t.Fatalf("%+v %q", lib.Files, lib.Skipped)
+	}
+	l.songs("Long", 1, "long")
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	if _, err := l.Library(ctx, l.root, l.memory); !errors.Is(err, bufio.ErrTooLong) || ctx.Err() != nil {
+		t.Fatalf("%v", err)
+	}
+}
+
+// A link can lead to songs that are seen elsewhere too, which would look like
+// doubles, so only the root may be one.
+func TestScanLinks(t *testing.T) {
+	l := newLab(t)
+	other := t.TempDir()
+	l.put("Band/One.opus")
+	l.write(filepath.Join(other, "Artist", "Album", "Two.opus"), "")
+	for at, to := range map[string]string{
+		"Album": filepath.Join(other, "Artist", "Album"), "Artist": filepath.Join(other, "Artist"), "Z": other, "One.opus": "Band/One.opus",
+		"Two.opus": filepath.Join(other, "Artist", "Album", "Two.opus"), "self": l.root, "up": "..", "Same band": "Band", "gone": "nowhere", "me": "me",
+	} {
+		if err := os.Symlink(to, filepath.Join(l.root, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real := l.root
+	t.Chdir(filepath.Dir(real))
+	root := filepath.Join(other, "library")
+	if err := os.Symlink(real, root); err != nil {
+		t.Fatal(err)
+	}
+	for _, l.root = range []string{real, filepath.Base(real), root} {
+		lib, _ := l.scan(nil)
+		if len(lib.Files) != 1 || !l.finds(lib, "One") || !lib.Has("Band/One.opus") || len(lib.Skipped) != 0 || !There(l.root, lib.Files) {
+			t.Errorf("%s: %+v %q", l.root, lib.Files, lib.Skipped)
+		}
+	}
+	t.Chdir(real)
+	l.root = "."
+	if lib, _ := l.scan(nil); len(lib.Files) != 1 {
+		t.Errorf("%+v", lib.Files)
+	}
+}
+
+// A song that was never read is none to miss later.
+func TestScanForgetsWhatItNeverRead(t *testing.T) {
+	l := newLab(t)
+	l.songs("Good", 20, "")
+	l.scan(nil)
+	away := l.songs("Away", 30, "away")
+	l.scan(ErrUnread)
+	for _, p := range away {
+		os.Remove(p)
+	}
+	if lib, n := l.scan(nil); n != 0 || len(lib.Files) != 20 {
+		t.Fatalf("read %d, %d songs", n, len(lib.Files))
+	}
+}
+
+func TestScanSongsWithoutNamesAreNotKnown(t *testing.T) {
+	l := newLab(t)
+	l.songs("Good", 20, "")
+	l.write(filepath.Join(l.root, "Odd", "Away.opus"), "away")
+	l.scan(nil)
+	l.lock(0, "Odd")
+	l.said = nil
+	if l.scan(nil); len(l.said) != 1 || !strings.Contains(l.said[0], "not known") {
+		t.Errorf("%q", l.said)
+	}
+}
+
+// One folder that gives out only names is one folder, however many it holds.
+func TestScanFolderOfLockedFolders(t *testing.T) {
+	l := newLab(t)
+	l.put("Band/One.opus")
+	for i := range 2 * aFew {
+		l.put(fmt.Sprintf("Locked/%d/Song.opus", i))
+	}
+	defer l.lock(0o444, "Locked")()
+	if lib, _ := l.scan(nil); len(lib.Files) != 1 || len(lib.Skipped) != 1 {
+		t.Fatalf("%+v %q", lib.Files, lib.Skipped)
+	}
+}
+
+func TestDamagedMemoryStays(t *testing.T) {
+	l := newLab(t)
+	l.songs("Song", 1, "")
+	l.write(l.memory, `[{"path": "half`)
+	if _, err := l.Library(context.Background(), l.root, l.memory); err == nil || !strings.Contains(err.Error(), "delete it") {
+		t.Errorf("%v", err)
+	}
+	if _, err := l.Removed(context.Background(), []string{l.root}, l.memory); err == nil || !strings.Contains(err.Error(), "backup") {
+		t.Errorf("%v", err)
+	}
+	if b, _ := os.ReadFile(l.memory); string(b) != `[{"path": "half` {
+		t.Errorf("it holds %q now", b)
+	}
+}
+
+// Some disks refuse to change permissions.
+func TestReplaceWithoutChmod(t *testing.T) {
+	defer func(was func(*os.File, os.FileMode) error) { chmod = was }(chmod)
+	chmod = func(*os.File, os.FileMode) error { return os.ErrPermission }
+	at := filepath.Join(t.TempDir(), "file")
+	if err := Replace(at, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(at); string(b) != "new" {
+		t.Errorf("it holds %q", b)
+	}
+}
+
+// TestReaderOddFiles runs the real scan.py like TestReader.
+func TestReaderOddFiles(t *testing.T) {
+	if exec.Command("python3", "-c", "import mutagen").Run() != nil || exec.Command("ffmpeg", "-version").Run() != nil || os.Getuid() == 0 {
+		t.Skip("needs mutagen and ffmpeg, and not to be root")
+	}
+	l := newLab(t)
+	l.Reader, _ = filepath.Abs("../../helper/scan.py")
+	for i := range 20 {
+		l.write(filepath.Join(l.root, fmt.Sprintf("junk %d.mp3", i)), "junk")
+	}
+	make := func(name, title string) string {
+		p := filepath.Join(l.root, name)
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-metadata", "title="+title, "-metadata", "artist=Band", p).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+		return p
+	}
+	make("one.wma", "One")
+	if b, err := exec.Command("python3", "-c", `import sys; from mutagen.oggopus import OggOpus
+s = OggOpus(sys.argv[1]); s["title"] = "x" * 5000000; s.save()`, make("long.opus", "Long")).CombinedOutput(); err != nil {
+		t.Fatal(string(b))
+	}
+	locked := make("locked.opus", "Locked")
+	os.Chmod(locked, 0)
+	lib, _ := l.scan(nil)
+	if !l.finds(lib, "One") || len(lib.Files) != 23 || len(lib.Skipped) != 1 || !strings.Contains(lib.Skipped[0], "21 songs, such as locked.opus") {
+		t.Fatalf("%q", lib.Skipped)
+	}
+}
+
+// Songs without names in a locked lost+found are nothing to tell the owner of.
+func TestScanLockedLostAndFound(t *testing.T) {
+	l := newLab(t)
+	l.write(filepath.Join(l.root, lost, "Junk.opus"), "junk")
+	l.scan(nil)
+	l.lock(0, lost)
+	l.scan(ErrShrunk)
+}
+
+// A folder of thrown out songs that gives out only names must stop the sync,
+// or its songs would come back.
+func TestRemovedNamesOnly(t *testing.T) {
+	for _, song := range []string{"One.opus", "Band/One.opus"} {
+		l := newLab(t)
+		l.put(song)
+		unlock := l.lock(0o444, ".")
+		_, err := l.Removed(context.Background(), []string{l.root}, l.memory)
+		if unlock(); !errors.Is(err, os.ErrPermission) {
+			t.Errorf("%s: %v", song, err)
+		}
 	}
 }

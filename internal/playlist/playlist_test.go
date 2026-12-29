@@ -315,11 +315,17 @@ func TestOtherSitesGoOnWhileYouTubeRefuses(t *testing.T) {
 }
 
 func TestDownloadsDoNotPileUp(t *testing.T) {
-	l := newLab(t, song("a", "A one"), song("b", "B two"), song("c", "C three"), song("d", "D four"), song("e", "E five"), song("f", "F six"), song("g", "G seven"))
+	var songs []upload.Track
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "Band"), nil, 0o644); err != nil { // in the way of the artist's folder
-		t.Fatal(err)
+	for _, id := range strings.Fields("a b c d e f g") {
+		x := song(id, "Song "+id)
+		x.Artists = []string{"Band " + id}
+		songs = append(songs, x)
+		if err := os.WriteFile(filepath.Join(root, "Band "+id), nil, 0o644); err != nil { // in the way of the artist's folder
+			t.Fatal(err)
+		}
 	}
+	l := newLab(t, songs...)
 	l.Shelf = &shelf.Shelf{Root: root, Inbox: l.site.inbox}
 	if asked, _ := l.run(t, ErrUnfiled); asked != "a b c d e" {
 		t.Errorf("first asked for %q", asked)
@@ -327,8 +333,10 @@ func TestDownloadsDoNotPileUp(t *testing.T) {
 	if asked, _ := l.run(t, ErrUnfiled); asked != "" {
 		t.Errorf("then asked for %q", asked)
 	}
-	if err := os.Remove(filepath.Join(root, "Band")); err != nil {
-		t.Fatal(err)
+	for _, x := range songs {
+		if err := os.Remove(filepath.Join(root, x.Artists[0])); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if asked, c := l.run(t, nil); asked != "f g" || c.Here != 7 {
 		t.Errorf("at last asked for %q: %+v", asked, c)

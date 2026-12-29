@@ -223,6 +223,7 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 	if base == "" {
 		base = "https://api.spotify.com/v1"
 	}
+	renewed := false
 	for try := 0; ; try++ {
 		token, err := c.auth(ctx)
 		if err != nil {
@@ -244,6 +245,15 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 			return errors.New("Spotify's answer broke off")
 		case res.StatusCode == 200:
 			return json.Unmarshal(body, out)
+		case res.StatusCode == 401 && !renewed:
+			// The token ended early, or the computer slept and the clock for it
+			// stood still.
+			renewed = true
+			c.mu.Lock()
+			if c.token == token {
+				c.expires = time.Time{}
+			}
+			c.mu.Unlock()
 		case (res.StatusCode == 429 || res.StatusCode >= 500) && try < 4:
 			wait, _ := strconv.Atoi(res.Header.Get("Retry-After"))
 			// With the quota used up, asking again soon is no use.

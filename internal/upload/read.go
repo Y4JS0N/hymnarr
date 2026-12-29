@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,7 @@ var (
 	playlist = regexp.MustCompile(`^[A-Za-z0-9_-]{12,80}$`)
 	author   = regexp.MustCompile(`^/(@[\p{L}\p{N}_.-]{1,60}|channel/UC[A-Za-z0-9_-]{22})(/videos)?/?$`)
 	slug     = regexp.MustCompile(`^(/[A-Za-z0-9_-]+){1,4}/?$`)
+	number   = regexp.MustCompile(`^/tracks/\d+$`)
 )
 
 // Parse checks a link and rebuilds it from its known parts, so nothing else in
@@ -76,6 +78,8 @@ func Parse(raw string) (string, bool) {
 	case host == "soundcloud.com" && slug.MatchString(u.Path),
 		strings.HasSuffix(host, ".bandcamp.com") && (u.Path == "" || u.Path == "/" || slug.MatchString(u.Path)):
 		return "https://" + host + strings.TrimSuffix(u.Path, "/"), true
+	case host == "api-v2.soundcloud.com" && number.MatchString(u.Path): // how a long set names most of its songs
+		return "https://" + host + u.Path, true
 	}
 	return "", false
 }
@@ -120,13 +124,28 @@ var errAway = errors.New("this Bandcamp page sends its visitors to another websi
 // makes it last longer.
 var ErrRefused = errors.New("YouTube refuses this internet address for now")
 
+// ErrPart comes with a list that is not whole. What is missing from it may still
+// be on the playlist.
+var ErrPart = errors.New("YouTube did not send the whole list; the rest comes with a later sync")
+
+// Fault is the line of a program's errors that says what went wrong. yt-dlp may
+// give advice after it.
+func Fault(stderr string) string {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	for _, l := range slices.Backward(lines) {
+		if strings.HasPrefix(l, "ERROR:") {
+			return l
+		}
+	}
+	return lines[len(lines)-1]
+}
+
 // Reason makes an error of what yt-dlp said.
 func Reason(stderr string) error {
 	if strings.Contains(stderr, "not a bot") || strings.Contains(stderr, "HTTP Error 429") {
 		return ErrRefused
 	}
-	lines := strings.Split(strings.TrimSpace(stderr), "\n")
-	return errors.New(route.Redact(lines[len(lines)-1]))
+	return errors.New(route.Redact(Fault(stderr)))
 }
 
 // Single gives the id of the video a cleaned link names, or "" when it names
@@ -151,16 +170,23 @@ func Read(ctx context.Context, link string, known Artists) (List, error) {
 		return List{}, fmt.Errorf("cannot read the link: %w", err)
 	}
 	cmd := child.Command(ctx, true, "yt-dlp", "--ignore-config", "--ies", Sites, "--socket-timeout", "30", "--no-playlist", "--flat-playlist", "--no-progress",
-		"--quiet", "--no-warnings", "-J", "--", clean)
+		"--quiet", "-J", "--", clean)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return List{}, errors.New("cannot read the link: the site took too long")
+	} else if err != nil && strings.TrimSpace(stderr.String()) == "" {
+		return List{}, fmt.Errorf("cannot read the link: %w", err)
 	} else if err != nil {
 		return List{}, fmt.Errorf("cannot read the link: %w", Reason(stderr.String()))
 	}
-	return parseInfo(out, known)
+	l, err := parseInfo(out, known)
+	// yt-dlp only warns when it gives up on a page, and ends the list there.
+	if err == nil && l.Kind != "track" && strings.Contains(stderr.String(), "Incomplete data received. Giving up") {
+		err = ErrPart
+	}
+	return l, err
 }
 
 // One reads the details yt-dlp keeps beside a download.
@@ -218,6 +244,9 @@ func parseInfo(data []byte, known Artists) (List, error) {
 		}
 		t, ok := e.track(known)
 		if !ok {
+			t, ok = e.unopened()
+		}
+		if !ok {
 			l.Skipped++
 			continue
 		}
@@ -231,6 +260,26 @@ func parseInfo(data []byte, known Artists) (List, error) {
 		return l, errors.New("the link holds no songs that can be played")
 	}
 	return l, nil
+}
+
+// songPage are the pages of single songs outside YouTube.
+var (
+	songPage = regexp.MustCompile(`^https://(soundcloud\.com/[^/]+/[^/]+(/s-[^/]+)?|api-v2\.soundcloud\.com/tracks/\d+|[^/]+\.bandcamp\.com/track/[^/]+)$`)
+	noSong   = regexp.MustCompile(`^https://soundcloud\.com/[^/]+/(tracks|popular-tracks|albums|sets|reposts|likes|spotlight|comments)(/|$)`)
+)
+
+// unopened is an entry of a SoundCloud or Bandcamp list. Those say little more
+// than where the song is; the rest comes with the download.
+func (in *info) unopened() (Track, bool) {
+	link, ok := Parse(in.URL)
+	if !ok || in.ID == "" || in.Duration > 0 || !songPage.MatchString(link) || noSong.MatchString(link) {
+		return Track{}, false
+	}
+	t := Track{Link: link, Upload: in.Title}
+	if t.ID = in.ID; t.Upload == "" {
+		t.Upload = link[strings.LastIndex(link, "/")+1:]
+	}
+	return t, true
 }
 
 func (in *info) track(known Artists) (Track, bool) {

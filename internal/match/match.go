@@ -6,6 +6,7 @@ package match
 
 import (
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -20,12 +21,17 @@ type Song struct {
 }
 
 // Fold lowers case, drops accents on Latin letters and removes everything
-// that is not a letter or digit in any alphabet.
+// that is not a letter or digit in any alphabet. Signs on letters stay where
+// they are vowels, as in Hindi or Thai.
 func Fold(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(plain(s)) {
 		if r == '$' {
 			r = 's'
+		}
+		if unicode.IsMark(r) && !unicode.In(r, unicode.Inherited, unicode.Arabic, unicode.Hebrew, unicode.Cyrillic, unicode.Me) {
+			b.WriteRune(r)
+			continue
 		}
 		if to, ok := accents[r]; ok {
 			b.WriteString(to)
@@ -49,13 +55,15 @@ func plain(s string) string {
 			}
 		case r >= 0x1D7CE && r <= 0x1D7FF:
 			return '0' + (r-0x1D7CE)%10
+		case r >= 0xFF01 && r <= 0xFF5E: // the wide letters of Japanese titles
+			return r - 0xFF01 + '!'
 		}
 		return r
 	}, s)
 }
 
 var accents = func() map[rune]string {
-	m := map[rune]string{'ß': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'ł': "l", 'đ': "d", 'ё': "е"}
+	m := map[rune]string{'ß': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'ł': "l", 'đ': "d", 'ё': "е", 'й': "и"}
 	for to, from := range map[string]string{
 		"a": "àáâãäåāăą", "c": "çćč", "e": "èéêëēėęě", "g": "ğģ", "i": "ìíîïīįı", "n": "ñńňņ",
 		"o": "òóôõöōő", "r": "řŕ", "s": "śšşș", "t": "ťțţ", "u": "ùúûüūůűų", "y": "ýÿ", "z": "źžż",
@@ -79,21 +87,36 @@ type Prepared struct {
 	tail    *parsed // the title read without it
 	raw     string  // folded whole title
 	artists []string
-	names   text // all artists
-	line    text // the whole title
-	called  text // the song's name alone
+	pieces  []string // the names in artists such as "A & B" or "AdeleVEVO"
+	codes   []string // the ISRCs, tidied up
+	makes   []string // the kinds of version a channel is called after
+	names   text     // all artists
+	line    text     // the whole title
+	called  text     // the song's name alone
 }
 
 func Prepare(s Song) Prepared {
 	s.Title = plain(s.Title)
-	p := Prepared{Song: s, raw: Fold(s.Title)}
+	p := Prepared{Song: s, raw: foldName(s.Title), codes: codes(s.ISRC)}
 	for _, a := range s.Artists {
-		p.artists = append(p.artists, Fold(a))
+		p.artists = append(p.artists, foldName(a))
+		p.pieces = append(p.pieces, pieces(a)...)
+		p.makes = append(p.makes, kinds(strings.Join(channels.FindAllString(a, -1), " "))...)
 	}
+	p.makes = all(p.makes, nil)
 	p.title = parse(s.Title, p.artists)
+	if Fold(p.title.called) == "" {
+		p.raw = p.title.full // a guest must not be all that is compared
+	}
 	if at := dash.FindStringIndex(s.Title); at != nil {
 		tail := parse(s.Title[at[1]:], p.artists)
 		p.head, p.tail = Fold(s.Title[:at[0]]), tail
+		// "Artist - Title", but not "Artist - Live" of a song called like the artist.
+		name, _, _ := strings.Cut(dash.Split(s.Title[at[1]:], 2)[0], "(")
+		if p.head != "" && slices.Contains(p.pieces, p.head) && noteKinds(s.Title[:at[0]]) == nil &&
+			Fold(name) != "" && !noise.MatchString(name) && noteKinds(name) == nil {
+			p.title = tail
+		}
 	}
 	p.names, p.line, p.called = read(s.Artists...), read(s.Title), read(p.title.called)
 	return p
@@ -106,76 +129,140 @@ func Score(want, have Song) float64 { return Prepare(want).Score(Prepare(have)) 
 func (want Prepared) Score(have Prepared) float64 { return want.score(&have) }
 
 func (want *Prepared) score(have *Prepared) float64 {
-	// Some remixers give the code of one song to another, so the length must not
-	// speak against it.
-	if want.ISRC != "" && strings.EqualFold(want.ISRC, have.ISRC) &&
-		(want.Seconds == 0 || have.Seconds == 0 || math.Abs(want.Seconds-have.Seconds) <= 15) {
+	off := gap(want, have)
+	if want.sameCode(have, off) {
 		return 1
 	}
-	artist := artistScore(want, have)
+	artist, sure := artistScore(want, have)
 	if artist < 0.5 {
 		return 0.4 * artist
 	}
 	w := want.title
-	h, title := want.reading(have)
+	h, title := want.reading(have, off)
 	// "Song (Lyric Video) made for the cinema": the same artist, the same length
 	// to the second and the whole name in front leave no doubt.
-	if artist >= 0.95 && want.Seconds > 0 && math.Abs(want.Seconds-have.Seconds) <= 2 && begins(h, w) {
+	if artist >= 0.95 && off <= 2 && begins(h, w) {
 		title = max(title, 0.9)
 	}
 	s := 0.6*title + 0.4*artist
 	if title < 0.75 {
 		s = min(s, 0.5)
 	}
-	if w.full != h.full && (!slices.Equal(w.versions, h.versions) || otherNote(w, h)) {
+	if w.full != h.full && (!slices.Equal(w.versions, h.versions) || otherNote(w, h, off)) {
 		s = min(s, 0.6)
 	}
-	if want.Seconds > 0 && have.Seconds > 0 {
-		d := want.Seconds - have.Seconds
-		if d < 0 {
-			d = -d
-		}
-		switch {
-		case d > 30:
-			s = min(s, 0.55)
-		case d > 12:
-			s -= 0.1
-		}
+	// "Adele Karaoke" does not say in each title that Adele is not singing.
+	if !slices.Equal(want.makes, have.makes) && !slices.Equal(all(w.versions, want.makes), all(h.versions, have.makes)) {
+		s = min(s, 0.6)
+	}
+	// "Kings of Leon" are not Leon, and any album may have an "Intro". Only the
+	// length can tell.
+	if off > 5 && !math.IsInf(off, 1) && (!sure || everywhere.MatchString(w.name)) {
+		s = min(s, 0.6)
+	}
+	switch {
+	case math.IsInf(off, 1):
+	case off > 30:
+		s = min(s, 0.55)
+	case off > 12:
+		s -= 0.1
 	}
 	return max(s, 0)
 }
 
+// everywhere are the names one artist gives to many songs.
+var everywhere = regexp.MustCompile(`^(intro|outro|interlude|intermission|skit|prelude|prolog(ue)?|epilog(ue)?|untitled|freestyle)$`)
+
+// channels are the versions that whole channels make, often under the plain
+// name of the song.
+var channels = regexp.MustCompile(`(?i)\b(karaoke|instrumental|nightcore)s?\b`)
+
+// all are the kinds of both, sorted and each once.
+func all(a, b []string) []string {
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// gap is how many seconds the lengths differ, and endless if one is unknown.
+func gap(a, b *Prepared) float64 {
+	if a.Seconds <= 0 || b.Seconds <= 0 {
+		return math.Inf(1)
+	}
+	return math.Abs(a.Seconds - b.Seconds)
+}
+
+// codes reads the ISRCs of a file, which may have several.
+func codes(s string) (out []string) {
+	for _, c := range strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(";,/ ", r) }) {
+		if c = strings.ToUpper(strings.ReplaceAll(c, "-", "")); c != "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// sameCode says whether the ISRC settles it. Some remixers give the code of
+// one song to another, so the length must not speak against it, and a karaoke
+// file often has the code of the song it was made from.
+func (want *Prepared) sameCode(have *Prepared, off float64) bool {
+	if want.ISRC == "" || have.ISRC == "" || off > 15 && !math.IsInf(off, 1) ||
+		!slices.ContainsFunc(want.codes, func(c string) bool { return slices.Contains(have.codes, c) }) {
+		return false
+	}
+	for _, k := range []string{"instrumental", "a cappella"} {
+		if slices.Contains(want.title.versions, k) != slices.Contains(have.title.versions, k) {
+			return false
+		}
+	}
+	return true
+}
+
 // otherNote says whether two notes of the same kind name different versions,
 // such as two remixes of one song or "Super Slowed" and "Ultra Slowed".
-func otherNote(w, h *parsed) bool {
+func otherNote(w, h *parsed, off float64) bool {
 	if w.note == h.note {
 		return false
 	}
-	if ratio(w.note, h.note) < 0.6 {
+	if digits(w.who) != digits(h.who) {
 		return true
 	}
-	return w.who != "" && h.who != "" && (digits(w.who) != digits(h.who) || ratio(w.who, h.who) < 0.6)
+	if w.who != h.who {
+		if w.who == "" || h.who == "" { // only one of them says whose it is
+			return off > 2 || ratio(w.note, h.note) < 0.6
+		}
+		if ratio(w.who, h.who) < 0.8 || []rune(w.who)[0] != []rune(h.who)[0] {
+			return true
+		}
+	}
+	return w.kind != h.kind && ratio(w.note, h.note) < 0.6
 }
 
 // reading compares the titles and returns the reading of have that fits best.
 // YouTube uploads often read "Artist - Title".
-func (want *Prepared) reading(have *Prepared) (*parsed, float64) {
+func (want *Prepared) reading(have *Prepared, off float64) (*parsed, float64) {
 	w, h := want.title, have.title
+	if want.raw == "" || have.raw == "" {
+		return h, 0
+	}
 	if want.raw == have.raw {
 		return w, 1 // also when only one of them knows that "with X" is a guest
 	}
-	title := titleScore(w, h)
+	title := titleScore(w, h, off)
 	for _, f := range want.artists {
 		if f == "" {
 			continue
 		}
+		if cut, ok := w.without(f); ok {
+			title = max(title, titleScore(cut, h, off))
+		}
 		if have.tail != nil && (strings.HasPrefix(have.head, f) || len(f) >= 4 && strings.Contains(have.head, f)) {
-			if s := titleScore(w, have.tail); s >= title {
+			if s := titleScore(w, have.tail, off); s >= title {
 				h, title = have.tail, s
 			}
 		}
 		if cut, ok := have.title.without(f); ok {
-			if s := titleScore(w, cut); s > title {
+			if s := titleScore(w, cut, off); s > title {
 				h, title = cut, s
 			}
 		}
@@ -194,13 +281,10 @@ func (want *Prepared) reading(have *Prepared) (*parsed, float64) {
 // the same artist is not.
 func (want Prepared) Near(have Prepared) float64 {
 	w := want.title
-	off := math.Inf(1)
-	if want.Seconds > 0 && have.Seconds > 0 {
-		off = math.Abs(want.Seconds - have.Seconds)
-	}
-	h, title := want.reading(&have)
-	artist := artistScore(&want, &have)
-	if off <= 2 && min(len(w.name), len(h.name)) >= 5 && digits(w.name) == digits(h.name) &&
+	off := gap(&want, &have)
+	h, title := want.reading(&have, 0) // what looks like a typo is worth asking about
+	artist, _ := artistScore(&want, &have)
+	if off <= 2 && min(len(w.name), len(h.name)) >= 5 && w.number == h.number &&
 		(strings.HasPrefix(h.name, w.name) || strings.HasPrefix(w.name, h.name)) {
 		title = max(title, 0.8)
 	}
@@ -220,16 +304,16 @@ func (want Prepared) Near(have Prepared) float64 {
 // Sibling says whether have is another version of the wanted song by the same
 // artist, such as its sped up one.
 func (want Prepared) Sibling(have Prepared) bool {
-	return want.title.name == have.title.name && !slices.Equal(want.title.versions, have.title.versions) &&
-		artistScore(&want, &have) >= 0.9
+	artist, _ := artistScore(&want, &have)
+	return want.title.name == have.title.name && !slices.Equal(want.title.versions, have.title.versions) && artist >= 0.9
 }
 
 // Best returns the position of the library song that fits best, or -1 when
-// none is good enough.
+// none is good enough. Of two that fit as well, it takes the one closer in length.
 func Best(want Song, library []Prepared) (int, float64) {
 	w, at, best := Prepare(want), -1, 0.0
 	for i := range library {
-		if s := w.score(&library[i]); s > best {
+		if s := w.score(&library[i]); s > best || s == best && at >= 0 && gap(&w, &library[i]) < gap(&w, &library[at]) {
 			at, best = i, s
 		}
 	}
@@ -239,7 +323,8 @@ func Best(want Song, library []Prepared) (int, float64) {
 	return at, best
 }
 
-func titleScore(a, b *parsed) float64 {
+// titleScore compares two names. Off is how far apart the lengths are.
+func titleScore(a, b *parsed, off float64) float64 {
 	if a.name == "" || b.name == "" {
 		return 0
 	}
@@ -247,14 +332,21 @@ func titleScore(a, b *parsed) float64 {
 		return 1
 	}
 	// "Part 2" and "Part 3" are one letter apart and still two songs.
-	if digits(a.name) != digits(b.name) {
+	if a.number != b.number {
 		return 0
 	}
 	s := ratio(a.name, b.name)
-	if s >= 0.75 && added(a, b) {
-		return 0.7
+	switch spelled(a, b) {
+	case same:
+		return 1
+	case likely:
+		return max(s, 0.8)
+	case perhaps:
+		if off <= 2 {
+			return max(s, 0.8)
+		}
 	}
-	return s
+	return min(s, 0.7)
 }
 
 // ratio is 1 minus the edit distance over the longer length.

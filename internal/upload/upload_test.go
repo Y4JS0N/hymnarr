@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -53,6 +55,8 @@ func TestParse(t *testing.T) {
 		"https://someone.bandcamp.com/track/a-song":                              "https://someone.bandcamp.com/track/a-song",
 		"http://youtu.be/abcdefghijk":                                            "",
 		"https://youtu.be.evil.example/abcdefghijk":                              "",
+		"https://api-v2.soundcloud.com/tracks/102":                               "https://api-v2.soundcloud.com/tracks/102",
+		"https://api-v2.soundcloud.com/me":                                       "",
 		"https://evilbandcamp.com/track/x":                                       "",
 		"https://user@youtu.be/abcdefghijk":                                      "",
 		"https://youtu.be:8080/abcdefghijk":                                      "",
@@ -115,5 +119,52 @@ func TestStays(t *testing.T) {
 		if err := Stays(context.Background(), c, link); (err == nil) != want {
 			t.Errorf("%s: %v", link, err)
 		}
+	}
+}
+
+// The lists of other sites give no lengths, and SoundCloud's not even names.
+func TestReadOtherSites(t *testing.T) {
+	list, err := parseInfo([]byte(`{"_type":"playlist","id":"77","title":"Evening Set","entries":[
+		{"_type":"url_transparent","ie_key":"Soundcloud","id":"101","album":"Evening Set","url":"https://soundcloud.com/nobody/first-song"},
+		{"_type":"url_transparent","ie_key":"Soundcloud","id":"102","album":"Evening Set","url":"https://api-v2.soundcloud.com/tracks/102"},
+		{"_type":"url","id":"9","title":"Set","url":"https://soundcloud.com/nobody/sets/evening-set"},
+		{"_type":"url","id":"7","title":"S-Tier","url":"https://soundcloud.com/nobody/sets/s-tier"},
+		{"_type":"url","id":"8","title":"All","url":"https://soundcloud.com/nobody/likes"}]}`), nil)
+	if err != nil || len(list.Tracks) != 2 || list.Skipped != 3 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if a := list.Tracks[0]; a.ID != "101" || a.Title != "" || a.Sure || a.Upload != "first-song" || a.Link != "https://soundcloud.com/nobody/first-song" {
+		t.Errorf("%+v", a)
+	}
+	list, err = parseInfo([]byte(`{"_type":"playlist","id":"an-album","title":"An Album","entries":[
+		{"_type":"url","ie_key":"Bandcamp","id":"301","title":"Opening","url":"https://nobody.bandcamp.com/track/opening"},
+		{"_type":"url","title":"Other Album","url":"https://nobody.bandcamp.com/album/other-album"}]}`), nil)
+	if err != nil || len(list.Tracks) != 1 || list.Tracks[0].Upload != "Opening" || list.Tracks[0].Sure {
+		t.Errorf("%+v %v", list, err)
+	}
+	if _, err := One([]byte(`{"id":"301","title":"Opening","webpage_url":"https://nobody.bandcamp.com/track/opening"}`), nil); err == nil {
+		t.Error("a song without a length was taken")
+	}
+}
+
+func TestReadAsksYtdlp(t *testing.T) {
+	const list = `echo '{"_type":"playlist","id":"PL","title":"Mix","entries":[{"id":"aaaaaaaaaaa","title":"Band - One","duration":100,"url":"https://www.youtube.com/watch?v=aaaaaaaaaaa"}]}'`
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	read := func(script string) (List, error) {
+		if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return Read(context.Background(), "https://www.youtube.com/playlist?list=PL0123456789abcdefABCDEF", nil)
+	}
+	if l, err := read(list); err != nil || len(l.Tracks) != 1 {
+		t.Errorf("a whole list: %+v %v", l, err)
+	}
+	quiet := `case "$*" in *--no-warnings*) ;; *) echo "WARNING: [youtube:tab] Incomplete data received. Giving up after 3 retries" >&2;; esac; `
+	if l, err := read(quiet + list); !errors.Is(err, ErrPart) || len(l.Tracks) != 1 {
+		t.Errorf("a list that ends early: %+v %v", l, err)
+	}
+	if _, err := read("kill -9 $$"); err == nil || !strings.Contains(err.Error(), "killed") {
+		t.Errorf("without a word: %v", err)
 	}
 }

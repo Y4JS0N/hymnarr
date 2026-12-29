@@ -13,7 +13,7 @@ run ffmpeg -loglevel error -f lavfi -i sine=duration=1 -metadata title=Test -met
 
 docker run -d --name "$name" --network none --user "$(id -u):$(id -g)" \
   -v "$dir/desk:/desk" -v "$dir/state:/state" -v "$dir/inbox:/inbox" -v "$dir/music:/music" \
-  "$image" serve -file -playlists /music/_playlists >/dev/null
+  "$image" serve -file -playlists /music -up . >/dev/null
 for _ in $(seq 30); do
   if grep -q '"title": *"Test"' "$dir/state/library.json" 2>/dev/null &&
     grep -q '"running": *false' "$dir/desk/status.json" && ! grep -q '"error"' "$dir/desk/status.json"; then

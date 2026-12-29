@@ -1,4 +1,5 @@
-"""Write tags into one Opus file. Takes one JSON argument from the helper."""
+"""Write tags into one Opus file. The helper sends the job as JSON on standard input,
+as lyrics can be longer than an argument may be."""
 import base64
 import json
 import sys
@@ -6,7 +7,7 @@ import sys
 from mutagen.flac import Picture
 from mutagen.oggopus import OggOpus
 
-job = json.loads(sys.argv[1])
+job = json.load(sys.stdin.buffer)
 track = job["track"]
 song = OggOpus(job["file"])
 names_only = job.get("names_only", False)
@@ -44,7 +45,11 @@ for key, value in tags.items():
         song[key] = [str(v) for v in value] if isinstance(value, list) else str(value)
 
 if job.get("cover"):
-    data = open(job["cover"], "rb").read()
+    try:
+        with open(job["cover"], "rb") as file:
+            data = file.read()
+    except OSError:
+        data = b""  # ffmpeg can end well without having made a picture
     if data[:3] == b"\xff\xd8\xff" or data[:4] == b"\x89PNG":
         picture = Picture()
         picture.type, picture.data = 3, data

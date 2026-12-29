@@ -72,6 +72,9 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 			say("not a link this can read: %s", line)
 		}
 	}
+	if o.up == ".." && o.out != "" && filepath.Clean(o.out) == filepath.Clean(o.music) {
+		o.up = "." // the files lie in the library itself, so nothing is above them
+	}
 	var err error
 	if o.lock, err = alone(o.state); err != nil {
 		return nil, nil, err
@@ -88,7 +91,9 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 		}
 		maps.Copy(st.Fetched, playlist.Archive(string(b)))
 	}
-	s := &playlist.Syncer{State: st, Now: time.Now, Dry: o.dry, Limit: o.limit, Inbox: o.inbox, TakeOver: o.takeOver, Say: say,
+	s := &playlist.Syncer{State: st, Dry: o.dry, Limit: o.limit, Inbox: o.inbox, TakeOver: o.takeOver, Say: say,
+		// Without the part of the time that stands still while the computer sleeps.
+		Now:  func() time.Time { return time.Now().Round(0) },
 		Save: func() error { return library.Save(memory, st) }}
 	if o.filing {
 		s.Shelf = &shelf.Shelf{Root: o.music, Inbox: o.inbox}
@@ -209,6 +214,10 @@ func (r *remote) list(ctx context.Context, link string) (upload.List, error) {
 func (r *remote) Get(ctx context.Context, x *playlist.Song) (upload.Track, fetch.Report, error) {
 	t := x.Track
 	switch {
+	case x.Pick != "" && (t.Title == "" || len(t.Artists) == 0):
+		// Nobody knows its names yet, so the picked upload has to tell them.
+		t.Link = "https://www.youtube.com/watch?v=" + x.Pick
+		return r.get.GetUpload(ctx, t, false, r.known, r.inbox)
 	case x.Pick != "":
 		report, err := r.get.GetPicked(ctx, t.Track, x.Pick, r.inbox)
 		return t, report, err

@@ -12,19 +12,21 @@ Keeps a music library in step with playlists on Spotify and YouTube. Paste a lin
 
 ## Two parts
 
-A HolyArrs plugin may not bring other programs along, and downloading needs yt-dlp and ffmpeg. So there is a **plugin**, which is the page, and a **helper**, a container that does the work. They talk through one shared folder and open no port.
+A HolyArrs plugin can bring FFmpeg along, and other programs only if HolyArrs agrees first. Downloading also needs yt-dlp, which needs programs of its own and new versions often. So there is a **plugin**, which is the page, and a **helper**, a container that does the work. They talk through one shared folder and open no port.
 
 ## Set up
 
-You need HolyArrs 1.4 or newer in Docker, on a computer with a 64-bit Intel, AMD or ARM processor.
+You need HolyArrs 1.4 or newer in Docker, on a computer with a 64-bit Intel, AMD or ARM processor. The steps are for Docker Compose; without it, see [docker run](#docker-run) and [Unraid](#unraid).
 
-**1. Make the folders** next to your `compose.yml`, as the user HolyArrs runs as (its `PUID`, usually 1000). If Docker or root makes them, the helper cannot write there and stops; `sudo chown -R 1000:1000 hymnarr` puts that right.
+HolyArrs and the helper must run as the **same user**, or they cannot read each other's files. That is the `PUID` and `PGID` of HolyArrs: usually `1000:1000`, on Unraid `99:100`, on Synology often `1026:100` (`id <user>` shows it). Use yours wherever `1000:1000` stands below.
+
+**1. Make the folders** next to your `compose.yml`, as that user. If Docker or root makes them, the helper cannot write there and stops; `sudo chown -R 1000:1000 hymnarr` puts that right.
 
 ```sh
 mkdir -p hymnarr/desk hymnarr/state hymnarr/inbox
 ```
 
-**2. Add the helper** to `compose.yml`, and give HolyArrs the `desk` folder too. Change `/path/to/music` to your music folder, which must exist and belong to the same user.
+**2. Add the helper** to `compose.yml`, and give HolyArrs the `desk` folder too. Change `/path/to/music` to the folder that holds your artist folders. It must exist, and that user must be allowed to write there; on Synology you set that under Control Panel > Shared Folder > Edit > Permissions.
 
 ```yaml
 services:
@@ -39,7 +41,7 @@ services:
     environment:
       SPOTIFY_CLIENT_ID: ""       # only for Spotify links, see below
       SPOTIFY_CLIENT_SECRET: ""
-    command: serve -file -playlists /music/_playlists
+    command: serve -file -playlists /music -up .
     volumes:
       - ./hymnarr/desk:/desk      # shared with the plugin
       - ./hymnarr/state:/state    # what it remembers
@@ -53,26 +55,78 @@ Is your music folder still empty? Then add `-new-library` to the end of `command
 
 **4. Install Hymnarr** on the Plugins page of HolyArrs and choose `/desk` as its folder. Open Hymnarr and paste a link.
 
+### docker run
+
+Make the folders and start the helper:
+
+```sh
+sudo mkdir -p /srv/hymnarr/desk /srv/hymnarr/state /srv/hymnarr/inbox
+sudo chown -R 1000:1000 /srv/hymnarr
+docker run -d --name hymnarr-helper --restart unless-stopped \
+  --user 1000:1000 \
+  -e SPOTIFY_CLIENT_ID="" -e SPOTIFY_CLIENT_SECRET="" \
+  -v /srv/hymnarr/desk:/desk \
+  -v /srv/hymnarr/state:/state \
+  -v /srv/hymnarr/inbox:/inbox \
+  -v /path/to/music:/music \
+  ghcr.io/y4js0n/hymnarr-helper serve -file -playlists /music -up .
+```
+
+Then remove the HolyArrs container and start it again with your usual command plus `-v /srv/hymnarr/desk:/desk`. Go on with step 4.
+
+### Unraid
+
+1. In the Unraid terminal: `mkdir -p /mnt/user/appdata/hymnarr/{desk,state,inbox} && chown -R 99:100 /mnt/user/appdata/hymnarr`
+2. Edit the HolyArrs container and add a path: container `/desk`, host `/mnt/user/appdata/hymnarr/desk`, read and write.
+3. Add a container named `hymnarr-helper` and turn on the advanced view:
+   - Repository: `ghcr.io/y4js0n/hymnarr-helper`
+   - Extra Parameters: `--user 99:100`
+   - Post Arguments: `serve -file -playlists /music -up .`
+   - Paths: `/desk`, `/state` and `/inbox` to the three folders from step 1, and `/music` to your music folder
+   - Variables, only for Spotify links: `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`
+4. Turn on its auto-start and go on with step 4 above.
+
+### Good to know
+
 **Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account. A Bandcamp page that leads to the artist's own website is not followed.
 
-**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.6` stays as it was. If downloads start to fail, update first.
+**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.7` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
 
-**Something wrong?** `docker compose logs hymnarr-helper` says what.
+**Removing the plugin does not stop the helper**; it goes on downloading. Stop it with `docker compose rm -sf hymnarr-helper` and take it out of `compose.yml`, or with `docker rm -f hymnarr-helper`. On Unraid, remove its container. Your music and playlists stay.
+
+**Something wrong?** `docker compose logs hymnarr-helper` (or `docker logs hymnarr-helper`) says what. "Cannot write to the folder" and "the settings cannot be read" mostly mean that the two run as different users.
+
+**"Could not read part of the library"?** The page names what the helper may not read. It goes on without those folders, and songs it knew there still count as yours. Give its user the right to read them. If too much is locked, it downloads nothing until you do. Recycle bins and other system folders of a NAS, such as `#recycle` and `@eaDir`, are passed over, and so is everything that starts with a dot. Hymnarr does not follow links inside the music folder: if an artist folder is only a link to another place, new songs for it wait in the inbox.
 
 **White page, or "could not load its own files"?** A login page in front of HolyArrs, such as Authelia or Tinyauth, stops the page's files: HolyArrs shows plugin pages in a closed frame, which sends no login cookies. Let the path `/api/v1/plugin-page-files/` through without that login. HolyArrs protects those files with a random address of its own.
 
+## Where the playlists go
+
+The `.m3u` files lie directly in the music folder, beside the artist folders. HolyArrs takes every folder there for an artist, so the playlists get none of their own. Do not use a folder that starts with a dot: Navidrome, Jellyfin and Lyrion skip those, and the playlists with them. Plex does not import `.m3u` files by itself, wherever they are.
+
+**Set up with `-playlists /music/_playlists`?** That keeps working. `_playlists` then shows up when HolyArrs scans the music folder; just do not add it as an artist. If you would rather have them directly in the music folder, let Hymnarr write them anew:
+
+1. Stop the helper.
+2. Move the whole folder `_playlists` out of the music folder and keep it as a copy.
+3. Delete these playlists in Navidrome, if you use it: it keeps them even when their files are gone. Stars and changes you made to them there are lost. If you set its `PlaylistsPath`, change that to `.`.
+4. Change the end of `command` to `-playlists /music -up .`, start the helper and press **Sync now** in Hymnarr.
+
+Hymnarr writes only the playlists whose links it still has. If the folder also holds others, or some you changed by hand, better leave everything as it is: the paths in those files fit only the old folder.
+
+Do not change `command` alone: the old files would stay, and every playlist would be there twice.
+
 ## Connection and pace
 
-The plugin's settings in HolyArrs decide how the helper reaches the internet. It connects **directly** unless you enter a **proxy** (`http://` or `socks5://`), such as the one of a VPN container. With a proxy set, everything the helper does goes through it, and it stops rather than connect without it. The address, with its password, is in `desk/settings.json`, which only the user of HolyArrs and the helper can read; delete that file if you remove Hymnarr. You can also put the whole helper into a VPN container's network with `network_mode: container:<name>` and leave the proxy empty.
+The plugin's settings in HolyArrs decide how the helper reaches the internet. It connects **directly** unless you enter a **proxy** (`http://` or `socks5://`), such as the one of a VPN container. With a proxy set, everything the helper does goes through it, and it stops rather than connect without it. The address, with its password, is in `desk/settings.json`, which only the user of HolyArrs and the helper can read; delete that file once you have removed Hymnarr and stopped the helper. You can also put the whole helper into a VPN container's network with `network_mode: container:<name>` and leave the proxy empty.
 
 YouTube refuses many VPN addresses, and any address that asks too fast. The settings for songs per sync, the pause between songs and the time between syncs keep it slow.
 
 ## Options
 
-These go to the end of `command`. `docker compose run --rm hymnarr-helper serve -h` lists them all, such as `-dry` to download nothing, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp. How many songs and how often is set in the plugin.
+These go to the end of `command` (the end of the `docker run` line, or Post Arguments on Unraid). A folder or file you name must also be under `volumes`, as the helper sees nothing else. `docker compose run --rm hymnarr-helper serve -h` lists them all, such as `-dry` to download nothing, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp. How many songs and how often is set in the plugin.
 
 - `-take-over`: replace `.m3u` files another program wrote, if they are named like a playlist here. This happens once for each playlist. Without it they stay as they are.
-- `-new-library`: start with an empty library. Without it the helper takes an empty library folder for a disk that is not mounted, and stops.
+- `-new-library`: start with an empty library. Without it the helper takes an empty library folder for a disk that is not mounted, and downloads nothing.
 - `-removed <folder>`: songs in this folder are never fetched again, even after it is emptied or deleted. It may be given several times.
 
 ## Development

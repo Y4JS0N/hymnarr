@@ -55,6 +55,9 @@ var noted = []version{
 	{"piano", regexp.MustCompile(`(?i)\bpiano\b`)},
 	{"a cappella", regexp.MustCompile(`(?i)\ba\s?cap+ella\b`)},
 	{"orchestral", regexp.MustCompile(`(?i)\b(orchestral?|symphonic)\b`)},
+	{"new recording", regexp.MustCompile(`(?i)\b(re-?record(ed|ing)|reprise|stripped)\b`)},
+	// "Song - but you're in a bathroom" is as long as the song.
+	{"other room", regexp.MustCompile(`(?i)(^but\s+you['’]?re\b|\b(from|in)\s+(another|the other)\s+room\b)`)},
 	{"sing along", regexp.MustCompile(`(?i)\bsing[\s-]*(mit|along)\b`)},
 }
 
@@ -102,14 +105,17 @@ func IsNoise(s string) bool { return noise.MatchString(s) }
 
 // parsed is a title split into the song's name and what makes it a version.
 type parsed struct {
-	called   string   // the name as it was written
-	name     string   // folded name without features, noise and version notes
-	full     string   // folded whole title without features and noise
-	versions []string // sorted kinds
-	note     string   // folded text of the version notes, "dstrct7remix"
-	who      string   // folded note without the words of its kind, "dstrct7"
-	words    []string // folded words, together the name
-	ends     []int    // where in the name a bracket or dash was
+	called    string     // the name as it was written
+	name      string     // folded name without features, noise and version notes
+	full      string     // folded whole title without features and noise
+	versions  []string   // sorted kinds
+	note      string     // folded text of the version notes, "dstrct7remix"
+	who       string     // folded note without the words of its kind, "dstrct7"
+	kind      string     // folded note without "version" and the like
+	words     []string   // folded words, together the name
+	ends      []int      // where in the name a bracket or dash was
+	spellings []spelling // the name as others may write it
+	number    string     // the numbers in it
 }
 
 // mark stands where a bracket opened or closed, or where a dash was.
@@ -142,7 +148,7 @@ func parse(title string, artists []string) *parsed {
 			name = name[:m[2]]
 		}
 	}
-	if Fold(name) == "" {
+	if foldName(name) == "" {
 		name = title
 	}
 	p := &parsed{called: name}
@@ -154,9 +160,15 @@ func parse(title string, artists []string) *parsed {
 			p.name += w
 		}
 	}
+	if p.name == "" { // a song called "???"
+		p.name = foldName(name)
+		p.words = []string{p.name}
+	}
+	p.respell(name)
 	all := strings.Join(notes, " ")
 	p.note = Fold(all)
 	p.who = Fold(common.ReplaceAllString(all, " "))
+	p.kind = Fold(vague.ReplaceAllString(all, " "))
 	p.full = p.name + p.note
 	p.versions = append(kinds(title), found...)
 	slices.Sort(p.versions)
@@ -164,8 +176,16 @@ func parse(title string, artists []string) *parsed {
 	return p
 }
 
+func (p *parsed) respell(name string) {
+	p.spellings = spell(name)
+	p.number = p.spellings[0].number
+}
+
 // common are the words of a version note that do not tell whose it is.
-var common = regexp.MustCompile(`(?i)\b(sped|speed|up|nightcore|slowed|reverb|live|at|from|in|on|acoustic|instrumental|karaoke|8d|audio|cover|hardstyle|techno|radio|edit|mix|version|extended|remix|rmx|bootleg|mashup|flip|rework|demo|piano|(\d{4}\s+)?remaster(ed)?(\s+\d{4})?)\b`)
+var common = regexp.MustCompile(`(?i)\b(and|the|dj|sped|speed|up|nightcore|slowed|reverb|live|at|from|in|on|acoustic|instrumental|karaoke|8d|audio|cover|hardstyle|techno|radio|edit|mix|version|extended|remix|rmx|bootleg|mashup|flip|rework|demo|piano|official|video|hd|hq|4k|(\d{4}\s+)?remaster(ed)?(\s+\d{4})?)\b`)
+
+// vague are the words that come and go in a version note.
+var vague = regexp.MustCompile(`(?i)\b(version|edit|mix|audio|official|video|hd|hq|4k)\b`)
 
 // unpack takes the brackets out of a title, also brackets in brackets and one
 // that is never closed. What a bracket says about guests or the video goes,
@@ -225,6 +245,7 @@ func (p *parsed) without(artist string) (*parsed, bool) {
 					q.ends = append(q.ends, e-at)
 				}
 			}
+			q.respell(after(p.called, i))
 			return &q, true
 		}
 		if at += len(w); at > len(artist) || !strings.HasPrefix(artist[at-len(w):], w) {
@@ -234,40 +255,27 @@ func (p *parsed) without(artist string) (*parsed, bool) {
 	return p, false
 }
 
-// small are words that come and go between two spellings of one name.
-var small = regexp.MustCompile(`^(the|an?|and|n|und|der|die|das|pt|part|official|unofficial|music|video|audio|visuali[sz]er|lyrics?|hd|hq|4k)$`)
-
-// added says whether one name is the other plus whole words that matter, as in
-// "Welcome Home Again". That is another song, not another spelling.
-func added(a, b *parsed) bool {
-	if len(a.name) < len(b.name) {
-		a, b = b, a
-	}
-	more, from := len(a.name)-len(b.name), 0
-	for i, w := range a.words {
-		size, matters := 0, false
-		for _, x := range a.words[i:] {
-			size += len(x)
-			matters = matters || !small.MatchString(x)
-			if size >= more {
-				break
-			}
+// after is what a name has behind the first words that have letters.
+func after(name string, words int) string {
+	all := strings.Fields(name)
+	for i, w := range all {
+		if words == 0 {
+			return strings.Join(all[i:], " ")
 		}
-		if size == more && matters && a.name[:from] == b.name[:min(from, len(b.name))] && a.name[from+size:] == b.name[min(from, len(b.name)):] {
-			return true
+		if Fold(w) != "" {
+			words--
 		}
-		from += len(w)
 	}
-	return false
+	return ""
 }
 
-var mixed = regexp.MustCompile(`(mix(ed)?|edit|dub)$`)
+var mixed = regexp.MustCompile(`(mix(ed)?|edit|dub)$|^(house|phonk|dnb|jumpstyle|drill|trap)$`)
 
 // begins says whether long is the whole of short and then something that is no
 // part of the name: it stands behind a bracket or dash, or is about the video.
 func begins(long, short *parsed) bool {
 	if len(short.name) < 6 || len(long.name) <= len(short.name) || !strings.HasPrefix(long.name, short.name) ||
-		digits(short.name) != digits(long.name) {
+		short.number != long.number {
 		return false
 	}
 	// "Song (Louder Mix)" is as long as the song and still not the song.
@@ -278,16 +286,13 @@ func begins(long, short *parsed) bool {
 		return true
 	}
 	at := 0
-	for _, w := range long.words {
-		if at >= len(short.name) && !small.MatchString(w) {
-			return false
-		}
-		if at < len(short.name) && at+len(w) > len(short.name) {
-			return false // the name ends inside a word
+	for i, w := range long.words {
+		if at >= len(short.name) {
+			return at == len(short.name) && video(long.words[i:]) // else the name ends inside a word
 		}
 		at += len(w)
 	}
-	return true
+	return false
 }
 
 func digits(s string) string {

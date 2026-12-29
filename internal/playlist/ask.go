@@ -1,6 +1,7 @@
 package playlist
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -123,6 +124,10 @@ func (s *Syncer) source(a Ask) (bool, error) {
 	if len(src.Name) > longest {
 		return false, errors.New("the name is too long")
 	}
+	if a.Do == Add {
+		link = s.State.spelling(link)
+	}
+	src.Link = link
 	for _, l := range s.State.Lists {
 		if l.Link != link {
 			continue
@@ -151,6 +156,21 @@ func (s *Syncer) source(a Ask) (bool, error) {
 	}
 	s.list(src)
 	return true, s.Save()
+}
+
+// spelling is how the link is known here. Names on YouTube and SoundCloud are
+// the same in capitals, but the ids of videos and playlists are not.
+func (st *State) spelling(link string) string {
+	known := ""
+	for _, l := range st.Lists {
+		if l.Link == link {
+			return link
+		}
+		if strings.EqualFold(l.Link, link) && (strings.HasPrefix(link, "https://www.youtube.com/@") || strings.HasPrefix(link, "https://soundcloud.com/")) {
+			known = l.Link
+		}
+	}
+	return cmp.Or(known, link)
 }
 
 // name settles what a song is called, and moves it if it is in the library.

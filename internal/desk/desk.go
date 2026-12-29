@@ -42,8 +42,9 @@ type Status struct {
 	Next    time.Time         `json:"next,omitzero"`
 	Refused bool              `json:"refused,omitempty"` // YouTube takes the helper for a robot
 	Error   string            `json:"error,omitempty"`
-	Proxy   bool              `json:"proxy,omitempty"` // it goes through a proxy
-	Spotify bool              `json:"spotify"`         // it has a key for Spotify
+	Skipped []string          `json:"skipped,omitempty"` // what could not be read in the library
+	Proxy   bool              `json:"proxy,omitempty"`   // it goes through a proxy
+	Spotify bool              `json:"spotify"`           // it has a key for Spotify
 	Lists   []List            `json:"lists"`
 	Songs   []Song            `json:"songs"`
 	Filed   []Song            `json:"filed"`   // the newest in the library
@@ -236,8 +237,12 @@ func Leave(dir, id string, a playlist.Ask) error {
 	return library.Replace(filepath.Join(dir, notes, id+".json"), b)
 }
 
+// ErrStuck means the note would be read for ever.
+var ErrStuck = errors.New("the helper may not remove notes from the shared folder; run it as the same user as HolyArrs")
+
 // Take hands over each note in the order they were left. A note is removed
-// before it is acted on, so one that ends the helper is not met again.
+// before it is acted on, so one that ends the helper is not met again. One that
+// cannot be removed is not acted on: do hears of it, each time anew.
 func Take(dir string, do func(id string, a playlist.Ask, err error)) error {
 	entries, err := os.ReadDir(filepath.Join(dir, notes))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -261,12 +266,12 @@ func Take(dir string, do func(id string, a playlist.Ask, err error)) error {
 	for _, n := range all {
 		path := filepath.Join(dir, notes, n.id+".json")
 		b, err := readNote(path)
-		if rm := os.Remove(path); rm != nil {
-			return rm // or the same note would be read for ever
-		}
 		var a playlist.Ask
 		if err == nil {
 			err = json.Unmarshal(b, &a)
+		}
+		if os.Remove(path) != nil {
+			err = ErrStuck
 		}
 		do(n.id, a, err)
 	}

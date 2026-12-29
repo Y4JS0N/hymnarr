@@ -110,7 +110,7 @@ func TestCleanRemovesOnlyWhatIsOurs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{".get-1/song.webm.part", ".get-1/cover.jpg.raw", ".get-2/lock", ".get-3/holiday.jpg", "mine/song.opus", "Band - One.opus"} {
+	for _, f := range []string{".get-1/song.webm.part", ".get-1/cover.jpg.raw", ".get-2/lock", ".move-1/song.opus", ".get-3/holiday.jpg", "mine/song.opus", "Band - One.opus"} {
 		at := filepath.Join(dir, f)
 		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
 			t.Fatal(err)
@@ -143,7 +143,7 @@ func TestCleanRemovesOnlyWhatIsOurs(t *testing.T) {
 
 func TestYtdlpArguments(t *testing.T) {
 	args := strings.Join(ytdlp("/work", "LINK"), "\n") + "\n"
-	for _, want := range []string{"--downloader\nnative\n", "--downloader-args\nffmpeg_i:-protocol_whitelist file,pipe\n", "--match-filters\n!is_live & ", "\n--\nLINK\n"} {
+	for _, want := range []string{"--downloader\nnative\n", "--downloader-args\nffmpeg_i:-protocol_whitelist file,pipe\n", "--match-filters\n!is_live & ", "/bestaudio[format_id!*=preview]\n", "\n--\nLINK\n"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("%q is missing", want)
 		}

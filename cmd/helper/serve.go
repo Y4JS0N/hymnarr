@@ -46,6 +46,7 @@ type server struct {
 	scanned time.Time
 	refused time.Time
 	broken  int           // how many runs in a row went wrong
+	deaf    bool          // the notes cannot be read, which was said
 	missed  time.Time     // when the playlist files could last not be written
 	pause   time.Duration // between two downloads
 	got     time.Time     // when the last download began
@@ -115,8 +116,11 @@ type last struct {
 func (v *server) lastFile() string { return filepath.Join(v.state, "last-run.json") }
 
 // note remembers the run for the next start. A zero next means that start
-// should run at once.
+// should run at once, as it does after a run that broke.
 func (v *server) note(next time.Time) {
+	if v.broken > 0 {
+		next = time.Time{}
+	}
 	l := last{v.status.Last, next, v.refused, v.status.Error, v.status.Counts, v.missed}
 	if err := library.Save(v.lastFile(), l); err != nil {
 		say("cannot remember this run: %v", err)
@@ -344,7 +348,7 @@ func (v *server) list() {
 			v.status.Error = text
 			say("%s", text)
 		}
-	case !v.missed.IsZero():
+	default:
 		v.missed = time.Time{}
 		if strings.HasPrefix(v.status.Error, noList) {
 			v.status.Error = ""
@@ -361,11 +365,18 @@ func (v *server) playlists() error {
 	return v.Write(v.out, v.up)
 }
 
+// reached asks both clocks: the one that can be set, and the one that stands
+// still while the computer sleeps.
+func reached(t time.Time) bool {
+	now := time.Now()
+	return !now.Before(t) || !now.Round(0).Before(t.Round(0))
+}
+
 // wait passes the time until the next run.
 func (v *server) wait(ctx context.Context) {
 	tick := time.NewTicker(look)
 	defer tick.Stop()
-	for !v.again && !v.force && time.Now().Before(v.status.Next) {
+	for !v.again && !v.force && !reached(v.status.Next) {
 		select {
 		case <-ctx.Done():
 			return
@@ -397,10 +408,10 @@ func (v *server) wait(ctx context.Context) {
 // notes does what the page asked for and says whether there was anything.
 func (v *server) notes(ctx context.Context) (any bool) {
 	err := desk.Take(v.desk, func(id string, a playlist.Ask, err error) {
-		any = true
 		if _, done := v.status.Answers[id]; done {
-			return // the page asked twice
+			return // the page asked twice, or the note cannot be removed
 		}
+		any = true
 		again := false
 		if err == nil {
 			switch {
@@ -410,7 +421,10 @@ func (v *server) notes(ctx context.Context) (any bool) {
 				err = errors.New("the library is not read yet; try again in a moment")
 			default:
 				if again, err = v.Do(ctx, a); err == nil && a.Do == playlist.Rename {
-					err = v.playlists()
+					v.list() // the song has its name even if this fails
+					if !v.status.Running && v.bad == nil {
+						v.note(v.status.Next) // for a start before the next try
+					}
 				}
 			}
 		}
@@ -425,9 +439,11 @@ func (v *server) notes(ctx context.Context) (any bool) {
 			v.order = v.order[1:]
 		}
 	})
-	if err != nil {
+	if err != nil && !v.deaf {
 		say("cannot read the notes: %v", err)
 	}
+	any = any || v.deaf != (err != nil)
+	v.deaf = err != nil
 	return any
 }
 
@@ -445,7 +461,17 @@ func (v *server) twins() {
 // than the time did, so the page need not load the rest.
 func (v *server) publish() {
 	v.status.Describe(v.State)
+	v.status.Skipped = nil
+	for _, l := range []*library.Library{v.Library, v.Removed} {
+		if l != nil {
+			v.status.Skipped = append(v.status.Skipped, l.Skipped[:min(len(l.Skipped), 20)]...)
+		}
+	}
 	v.twins()
+	if v.deaf && v.status.Error == "" { // only for the page: no run went wrong
+		v.status.Error = desk.ErrStuck.Error()
+		defer func() { v.status.Error = "" }()
+	}
 	v.status.Version, v.status.Alive = "", time.Time{}
 	b, err := json.Marshal(v.status)
 	if err == nil {

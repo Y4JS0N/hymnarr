@@ -12,6 +12,7 @@ import (
 	"github.com/Y4JS0N/hymnarr/internal/fetch"
 	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/shelf"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
 	"github.com/Y4JS0N/hymnarr/internal/upload"
 )
 
@@ -298,6 +299,44 @@ func TestWriteReplacesOnlyItsOwnFiles(t *testing.T) {
 	write(header+"../1\n", ours)
 }
 
+// Playlists in the library itself need no folder that looks like an artist. The
+// dot in front keeps a folder such as "#1 Band" from being read as a comment.
+func TestWriteIntoTheLibraryItself(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "#1.opus"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.Library = library.New([]library.File{file("#1.opus", "One")})
+	l.run(t, nil)
+	l.Shelf = &shelf.Shelf{Root: root}
+	if err := l.Write(root+"/", "."); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "My List.m3u")); !strings.HasSuffix(string(b), "\n./#1.opus\n") {
+		t.Errorf("%s", b)
+	}
+}
+
+func TestOneLockedPlaylistFile(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.Library = library.New([]library.File{file("1", "One")})
+	l.run(t, nil)
+	other := *l.State.Lists[0]
+	other.Name = "Second"
+	l.State.Lists, l.State.Marked = append(l.State.Lists, &other), false
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "My List.m3u"), 0o755); err != nil { // cannot be read as a file
+		t.Fatal(err)
+	}
+	if err := l.Write(dir, ".."); err == nil || !there(dir, "Second.m3u") {
+		t.Errorf("the second playlist was not written, error %v", err)
+	}
+	if l.State.Marked {
+		t.Error("a file nobody read counts as looked at")
+	}
+}
+
 func TestLongTitles(t *testing.T) {
 	l := newLab(t, song("a", "One"))
 	l.Library = library.New([]library.File{file("1", "One")})
@@ -365,5 +404,315 @@ func TestClockSetBack(t *testing.T) {
 	l.now = l.now.Add(-48 * time.Hour)
 	if l.run(t, nil); l.site.reads != 2 {
 		t.Errorf("read %d times", l.site.reads)
+	}
+}
+
+func TestOneClosedFolderDoesNotStopTheOthers(t *testing.T) {
+	var songs []upload.Track
+	for i, title := range strings.Fields("Morning River Candle Thunder Velvet Compass") {
+		songs = append(songs, song(string(rune('a'+i)), title))
+	}
+	other := song("x", "Elsewhere")
+	other.Artists = []string{"Other"}
+	l := newLab(t, append(songs, other)...)
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	if err := os.WriteFile(filepath.Join(root, "Band"), nil, 0o644); err != nil { // in the way of the artist's folder
+		t.Fatal(err)
+	}
+	if asked, c := l.run(t, nil); asked != "a b x" || c.Here != 1 || c.Got != 2 || c.Waiting != 4 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	other.ID, other.Title = "y", "Another"
+	l.site.songs = append(l.site.songs, other)
+	if asked, _ := l.run(t, nil); asked != "y" || l.first().Error == "" {
+		t.Errorf("then asked for %q, %q", asked, l.first().Error)
+	}
+	if err := os.Remove(filepath.Join(root, "Band")); err != nil {
+		t.Fatal(err)
+	}
+	if asked, c := l.run(t, nil); asked != "c d e f" || c.Here != 8 {
+		t.Errorf("at last asked for %q: %+v", asked, c)
+	}
+}
+
+func TestDownloadsAreNotGoneWithTheInbox(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.run(t, nil)
+	if err := os.Rename(l.Inbox, l.Inbox+" away"); err != nil {
+		t.Fatal(err)
+	}
+	if _, c := l.run(t, nil); c.Got != 1 {
+		t.Errorf("while the inbox is away: %+v", c)
+	}
+	if err := os.Rename(l.Inbox+" away", l.Inbox); err != nil {
+		t.Fatal(err)
+	}
+	if asked, c := l.run(t, nil); asked != "" || c.Got != 1 {
+		t.Errorf("once it is back: %q %+v", asked, c)
+	}
+	if err := os.Remove(filepath.Join(l.Inbox, "One.opus")); err != nil {
+		t.Fatal(err)
+	}
+	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 {
+		t.Errorf("once a person removed it: %q %+v", asked, c)
+	}
+}
+
+func TestPartOfAListTakesNothingOffIt(t *testing.T) {
+	l := newLab(t, song("a", "One"), song("b", "Two"))
+	l.site.fail["b"] = errors.New("offline")
+	l.run(t, nil)
+	l.now = l.now.Add(7 * time.Hour)
+	l.site.songs, l.site.down = []upload.Track{song("c", "Three")}, upload.ErrPart
+	asked, c := l.run(t, nil)
+	if x := l.State.Lists[0]; asked != "c b" || c.Unread != 1 || x.Error == "" || l.titles() != "Three One Two" {
+		t.Errorf("asked for %q, %+v, %q, %q", asked, c, x.Error, l.titles())
+	}
+	l.site.down = nil
+	if l.run(t, nil); !l.State.Lists[0].Songs[1].Left || l.State.Lists[0].Error != "" {
+		t.Error("a whole list says what is no longer on it")
+	}
+}
+
+func TestOneLinkInTwoSpellings(t *testing.T) {
+	l := newLab(t)
+	l.do(t, Ask{Do: Add, Link: "https://www.youtube.com/@Some.One"}, true)
+	l.refuse(t, Ask{Do: Add, Link: "https://youtube.com/@some.one/videos"})
+	l.do(t, Ask{Do: Add, Link: "https://soundcloud.com/some-one/Sets/mix"}, true)
+	l.refuse(t, Ask{Do: Add, Link: "https://soundcloud.com/some-one/sets/mix"})
+	l.do(t, Ask{Do: Drop, Link: "https://www.youtube.com/@Some.One/videos"}, false)
+	l.do(t, Ask{Do: Add, Link: "https://www.youtube.com/@SOME.ONE"}, true)
+	// These are two videos.
+	l.do(t, Ask{Do: Add, Link: "https://youtu.be/abcdefghijk"}, true)
+	l.do(t, Ask{Do: Add, Link: "https://youtu.be/abcdefghijK"}, true)
+	if n := len(l.State.Active()); n != 4 || len(l.State.Lists) != 4 {
+		t.Errorf("%d links", n)
+	}
+}
+
+// later learns the artist only from the download, as with SoundCloud's lists.
+type later struct{ *site }
+
+func (s later) Get(ctx context.Context, x *Song) (upload.Track, fetch.Report, error) {
+	x.Title = x.Upload
+	t, r, err := s.site.Get(ctx, x)
+	t.Artists = []string{"Band"}
+	if x.Upload == "Elsewhere" {
+		t.Artists = []string{"Other"}
+	}
+	return t, r, err
+}
+
+func TestUnknownArtistsDoNotPileUp(t *testing.T) {
+	var songs []upload.Track
+	for i, name := range strings.Fields("Elsewhere Morning River Candle Thunder Velvet Compass Harbour Lantern Meadow") {
+		id := string(rune('a' + i))
+		songs = append(songs, upload.Track{Link: "https://soundcloud.com/nobody/" + id, Upload: name, Track: spotify.Track{ID: id, Seconds: 200}})
+	}
+	l := newLab(t, songs...)
+	l.Remote = later{l.site}
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	if err := os.WriteFile(filepath.Join(root, "Band"), nil, 0o644); err != nil { // in the way of the artist's folder
+		t.Fatal(err)
+	}
+	if asked, c := l.run(t, nil); asked != "a b c d e f" || c.Here != 1 || c.Got != 5 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	for range 3 {
+		if asked, _ := l.run(t, nil); asked != "" {
+			t.Fatalf("then asked for %q", asked)
+		}
+	}
+	if err := os.Remove(filepath.Join(root, "Band")); err != nil {
+		t.Fatal(err)
+	}
+	if asked, c := l.run(t, nil); asked != "g h i j" || c.Here != 10 {
+		t.Errorf("at last asked for %q: %+v", asked, c)
+	}
+}
+
+func TestWaitingDownloadsAreFiledFirst(t *testing.T) {
+	l := newLab(t, song("a", "Morning"), song("b", "River"))
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	if err := os.WriteFile(filepath.Join(root, "Band"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.run(t, nil)
+	l.site.songs = append([]upload.Track{song("c", "Candle"), song("d", "Thunder")}, l.site.songs...) // the newest come first
+	if asked, c := l.run(t, nil); asked != "" || c.Got != 2 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+func sounds(id string) upload.Track {
+	return upload.Track{Track: spotify.Track{ID: id}, Link: "https://soundcloud.com/x/" + id, Upload: id}
+}
+
+func TestASetOfLockedSongsDoesNotStopOthers(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f g h") {
+		l.site.songs = append(l.site.songs, sounds(id))
+		l.site.fail[id] = errors.New("ERROR: [soundcloud] 1: This video is DRM protected")
+	}
+	l.site.songs = append(l.site.songs, song("x", "One"))
+	if asked, c := l.run(t, nil); asked != "a b c d e f g h x" || c.Got != 1 || c.Failed != 8 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+func TestOneSiteThatFailsDoesNotStopTheOthers(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f g h") {
+		l.site.songs = append(l.site.songs, sounds(id))
+		l.site.fail[id] = errors.New("offline")
+	}
+	l.site.songs = append(l.site.songs, song("x", "One"))
+	if asked, c := l.run(t, ErrBlocked); asked != "a b c d e x" || c.Got != 1 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+func TestLinkedArtistFoldersDoNotStopTheOthers(t *testing.T) {
+	l := newLab(t)
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	for _, id := range strings.Fields("a b c d e f") {
+		x := song(id, "Song "+id)
+		x.Artists = []string{"Band " + id}
+		l.site.songs = append(l.site.songs, x)
+		if err := os.Symlink(t.TempDir(), filepath.Join(root, "Band "+id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := song("x", "Elsewhere")
+	other.Artists = []string{"Other"}
+	l.site.songs = append(l.site.songs, other)
+	if asked, c := l.run(t, nil); asked != "a b c d e f x" || c.Here != 1 || c.Got != 6 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	other.ID, other.Title = "y", "Another"
+	l.site.songs = append(l.site.songs, other)
+	if asked, c := l.run(t, nil); asked != "y" || c.Here != 2 {
+		t.Errorf("then asked for %q: %+v", asked, c)
+	}
+}
+
+func TestLockedArtistFoldersDoNotStopTheOthers(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("nothing is locked for root")
+	}
+	l := newLab(t)
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	for _, id := range strings.Fields("a b c d e f") {
+		x := song(id, "Song "+id)
+		x.Artists = []string{"Band " + id}
+		l.site.songs = append(l.site.songs, x)
+		if err := os.Mkdir(filepath.Join(root, "Band "+id), 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := song("x", "Elsewhere")
+	other.Artists = []string{"Other"}
+	l.site.songs = append(l.site.songs, other)
+	if asked, c := l.run(t, nil); asked != "a b c d e f x" || c.Here != 1 || c.Got != 6 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	// With the whole library locked, nothing more is loaded.
+	for i, id := range strings.Fields("g h i j k l") {
+		x := song(id, "Song "+id)
+		x.Artists = []string{"Group " + id}
+		l.site.songs = append(l.site.songs[:7+i], x)
+	}
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(root, 0o755)
+	if asked, _ := l.run(t, ErrUnfiled); asked != "" {
+		t.Errorf("asked for %q with a locked library", asked)
+	}
+}
+
+func TestAnotherSiteThatRefusesDoesNotStopYouTube(t *testing.T) {
+	l := newLab(t, sounds("a"), sounds("b"), song("x", "One"))
+	l.site.fail["a"] = upload.ErrRefused
+	if asked, c := l.run(t, ErrBlocked); asked != "a x" || c.Got != 1 || c.Waiting != 2 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	l = newLab(t)
+	l.site.down = upload.ErrRefused
+	if _, err := l.Run(context.Background(), []Source{{Link: "https://soundcloud.com/x/sets/y"}}); err != nil || strings.Contains(l.State.Lists[0].Error, "YouTube") {
+		t.Errorf("%v, %q", err, l.State.Lists[0].Error)
+	}
+}
+
+func TestSongsBlockedInThisCountryDoNotStopTheirSet(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f") {
+		l.site.songs = append(l.site.songs, sounds(id))
+		l.site.fail[id] = errors.New("ERROR: [soundcloud] 1: This video is not available from your location due to geo restriction")
+	}
+	l.site.songs = append(l.site.songs, sounds("x"))
+	if asked, _ := l.run(t, nil); asked != "a b c d e f x" {
+		t.Errorf("asked for %q", asked)
+	}
+}
+
+// named gives an upload its names once it is downloaded.
+type named struct {
+	*site
+	artist map[string]string
+}
+
+func (n named) Get(ctx context.Context, x *Song) (upload.Track, fetch.Report, error) {
+	x.Title = "Song " + x.ID
+	t, r, err := n.site.Get(ctx, x)
+	t.Artists, t.Sure = []string{n.artist[x.ID]}, true
+	return t, r, err
+}
+
+func TestLinkedArtistFoldersDoNotCloseASet(t *testing.T) {
+	l := newLab(t)
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	artist := map[string]string{"x": "Other"}
+	for _, id := range strings.Fields("a b c d e f") {
+		artist[id] = "Band " + id
+		l.site.songs = append(l.site.songs, sounds(id))
+		if err := os.Symlink(t.TempDir(), filepath.Join(root, artist[id])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Remote = named{l.site, artist}
+	l.site.songs = append(l.site.songs, sounds("x"))
+	if asked, c := l.run(t, nil); asked != "a b c d e f x" || c.Here != 1 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+	// A set by one such artist is given up, also in the next run.
+	l = newLab(t)
+	root = l.put(t, file("Third/Third.flac", "Third"))
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "Band")); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range strings.Fields("a b c d e f g h i j") {
+		artist[id] = "Band"
+		l.site.songs = append(l.site.songs, sounds(id))
+	}
+	l.Remote = named{l.site, artist}
+	if asked, _ := l.run(t, nil); asked != "a b c d e" {
+		t.Errorf("of one artist asked for %q", asked)
+	}
+	if asked, _ := l.run(t, nil); asked != "" {
+		t.Errorf("then asked for %q", asked)
+	}
+}
+
+func TestLockedSongsDoNotUseUpTheLimit(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f") {
+		l.site.songs = append(l.site.songs, sounds(id))
+		l.site.fail[id] = errors.New("ERROR: [soundcloud] 1: This video is DRM protected")
+	}
+	l.site.songs = append(l.site.songs, song("x", "One"), song("y", "Two"), song("z", "Three"))
+	l.Limit = 2
+	if asked, c := l.run(t, nil); asked != "a b c d e f x y" || c.Got != 2 || c.Waiting != 1 {
+		t.Errorf("asked for %q: %+v", asked, c)
 	}
 }

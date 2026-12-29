@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/Y4JS0N/hymnarr/internal/child"
@@ -39,10 +41,17 @@ type File struct {
 	Genres  []string `json:"genres,omitempty"`
 	Error   string   `json:"error,omitempty"`
 	Form    int      `json:"form"` // which fields were read, see form
+
+	kept bool // from memory, as its folder cannot be read now
 }
 
 // form goes up when more is read from the tags, so old notes are made anew.
-const form = 2
+func form(path string) int {
+	if strings.EqualFold(filepath.Ext(path), ".wma") {
+		return 3
+	}
+	return 2
+}
 
 // karaoke albums often name the version nowhere but in the album.
 var karaoke = regexp.MustCompile(`(?i)karaoke`)
@@ -50,6 +59,7 @@ var karaoke = regexp.MustCompile(`(?i)karaoke`)
 // Library is ready to be asked for songs.
 type Library struct {
 	Files    []File
+	Skipped  []string // what could not be read and why, for the owner
 	prepared []match.Prepared
 	paths    map[string]bool
 	uploads  map[string]int
@@ -186,6 +196,10 @@ var ErrEmpty = errors.New("the library holds no songs, so its disk is probably n
 // names would be downloaded again.
 var ErrUnread = errors.New("many songs could not be read, so their disk is probably not there")
 
+// ErrClosed means too much is locked to know which songs are owned or were
+// thrown out.
+var ErrClosed = errors.New("too many songs or folders cannot be read; give the user of the helper the right to")
+
 // Scanner reads folders of songs.
 type Scanner struct {
 	Reader string                           // the path of scan.py
@@ -200,34 +214,123 @@ func (s Scanner) say(format string, args ...any) {
 }
 
 // Library reads the library folder. memory is the file that keeps what was
-// read before.
+// read before. Songs in a folder that cannot be read now stay as remembered:
+// without them they would count as removed, or be downloaded again.
 func (s Scanner) Library(ctx context.Context, root, memory string) (*Library, error) {
-	before, err := recall(memory)
+	before, err := recall(memory, "delete it and all songs are read again")
 	if err != nil {
 		return nil, err
 	}
-	files, err := s.walk(ctx, root)
+	before = slices.DeleteFunc(before, func(f File) bool { return inSystem(f.Path) || f.unmet() })
+	found, err := s.walk(ctx, root, false)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read %s: %w", root, err)
 	}
+	files := found.files
+	kept := found.keep(before)
+	skipped, unknown := s.report(found.shut)
+	gone := func(n int) bool { return n == 0 && len(before) > 0 || len(before) > 20 && n < len(before)/2 }
 	switch {
+	case len(files) == 0 && len(before) == 0 && unknown > 0,
+		len(skipped) > 0 && gone(len(files)) && !gone(len(files)+len(kept)),
+		found.closed(unknown):
+		return nil, fmt.Errorf("%w: %d folders, such as %s", ErrClosed, len(skipped), skipped[0])
 	case len(files) == 0 && len(before) == 0 && !s.New:
 		return nil, fmt.Errorf("%s: %w", root, ErrEmpty)
-	case len(files) == 0 && len(before) > 0, len(before) > 20 && len(files) < len(before)/2:
+	case gone(len(files)):
 		return nil, fmt.Errorf("%w: %d songs before, %d now; if that is right, delete %s", ErrShrunk, len(before), len(files), memory)
 	}
-	if err := s.tags(ctx, root, files, before); err != nil {
-		// What was read counts for the next time; the rest is still without form.
+	unread, err := s.tags(ctx, root, files, before)
+	if err != nil {
+		// What was read counts for the next time, and nothing is forgotten, as
+		// the disk may be on its way out.
+		files = slices.DeleteFunc(files, func(f File) bool { return f.Form == 0 })
+		have := paths(files)
+		for _, f := range before {
+			if !have[f.Path] {
+				files = append(files, f)
+			}
+		}
 		return nil, errors.Join(err, Save(memory, files))
 	}
 	if !There(root, files) { // it went away in the middle, so some may be missing
 		return nil, ErrUnread
 	}
-	return New(files), Save(memory, files)
+	files = append(files, kept...)
+	slices.SortFunc(files, byPath)
+	l := New(files)
+	l.Skipped = append(skipped, unread...)
+	return l, Save(memory, files)
+}
+
+// unmet says that the song was never read, so nobody can miss it.
+func (f File) unmet() bool { return f.Form == 0 && f.Title == "" }
+
+func byPath(a, b File) int { return strings.Compare(a.Path, b.Path) }
+
+func paths(files []File) map[string]bool {
+	have := map[string]bool{}
+	for _, f := range files {
+		have[f.Path] = true
+	}
+	return have
+}
+
+// keep returns the songs of before that are in a place that cannot be read now.
+func (w *walked) keep(before []File) (kept []File) {
+	have, shut := paths(w.files), map[string]*shut{}
+	for i := range w.shut {
+		for _, p := range w.shut[i].paths {
+			shut[p] = &w.shut[i]
+		}
+	}
+	for _, f := range before {
+		if have[f.Path] {
+			continue
+		}
+		for p := f.Path; p != "." && p != "/"; p = path.Dir(p) {
+			if at := shut[p]; at != nil {
+				if f.Title != "" || f.Error == "" && !f.unmet() { // else nobody knows what it is
+					at.kept++
+				}
+				f.kept = true
+				kept = append(kept, f)
+				break
+			}
+		}
+	}
+	return kept
+}
+
+// closed says whether so many folders are unknown that it is not their own fault.
+func (w *walked) closed(unknown int) bool { return unknown > aFew && unknown*10 > w.folders }
+
+// report tells the owner what could not be read. unknown is in how many
+// folders there may be songs nobody has heard of.
+func (s Scanner) report(all []shut) (skipped []string, unknown int) {
+	for _, x := range all {
+		if x.kept == 0 && path.Base(x.dir) == lost && errors.Is(x.why, fs.ErrPermission) {
+			continue
+		}
+		why := x.why
+		if p := (*fs.PathError)(nil); errors.As(why, &p) {
+			why = p.Err
+		}
+		text := fmt.Sprintf("%s: %v", x.dir, why)
+		if x.kept == 0 {
+			unknown++
+			s.say("skipped, and its songs are not known: %s", text)
+		} else {
+			s.say("skipped, but its %d songs known from before still count: %s", x.kept, text)
+		}
+		skipped = append(skipped, text)
+	}
+	return skipped, unknown
 }
 
 // There says whether at least one of a few of these files is still on disk.
 func There(root string, files []File) bool {
+	files = slices.DeleteFunc(slices.Clone(files), func(f File) bool { return f.kept })
 	step := len(files)/10 + 1
 	for i := 0; i < len(files); i += step {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(files[i].Path))); err == nil {
@@ -240,7 +343,7 @@ func There(root string, files []File) bool {
 // Removed reads folders of songs someone threw out. Emptying such a folder is
 // normal, so memory keeps every song that was ever in one.
 func (s Scanner) Removed(ctx context.Context, roots []string, memory string) (*Library, error) {
-	before, err := recall(memory)
+	before, err := recall(memory, "take it from a backup; if you delete it, songs thrown out before may come back")
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +352,10 @@ func (s Scanner) Removed(ctx context.Context, roots []string, memory string) (*L
 			before[i].Path = filepath.Join(roots[0], f.Path)
 		}
 	}
-	var files []File
+	var (
+		files   []File
+		skipped []string
+	)
 	for _, root := range roots {
 		if root == "" {
 			continue // or it would be the folder the helper runs in
@@ -257,21 +363,34 @@ func (s Scanner) Removed(ctx context.Context, roots []string, memory string) (*L
 		if root, err = filepath.Abs(root); err != nil {
 			return nil, err
 		}
-		found, err := s.walk(ctx, root)
+		found, err := s.walk(ctx, root, true)
 		if errors.Is(err, fs.ErrNotExist) {
 			s.say("there is no folder %s; songs seen in it before stay known", root)
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("cannot read %s: %w", root, err)
 		}
-		for _, f := range found {
+		for _, f := range found.files {
 			f.Path = filepath.Join(root, f.Path)
 			files = append(files, f)
 		}
+		for i := range found.shut {
+			x := &found.shut[i]
+			x.dir = filepath.Join(root, x.dir)
+			for j, p := range x.paths {
+				x.paths[j] = filepath.Join(root, p)
+			}
+		}
+		found.keep(before) // only to count them, as all of before is kept below
+		more, unknown := s.report(found.shut)
+		if found.closed(unknown) {
+			return nil, fmt.Errorf("%w: %d folders, such as %s", ErrClosed, len(more), more[0])
+		}
+		skipped = append(skipped, more...)
 	}
-	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	slices.SortFunc(files, byPath)
 	files = slices.CompactFunc(files, func(a, b File) bool { return a.Path == b.Path })
-	err = s.tags(ctx, "", files, before)
+	unread, err := s.tags(ctx, "", files, before)
 	have := map[string]bool{}
 	for _, f := range files {
 		have[f.names()] = true
@@ -285,7 +404,9 @@ func (s Scanner) Removed(ctx context.Context, roots []string, memory string) (*L
 	if err = errors.Join(err, Save(memory, files)); err != nil {
 		return nil, err
 	}
-	return New(files), nil
+	l := New(files)
+	l.Skipped = append(skipped, unread...)
+	return l, nil
 }
 
 // names tells songs apart wherever their files are.
@@ -293,7 +414,7 @@ func (f File) names() string {
 	return fmt.Sprintf("%q %q %g %q %q", f.Title, f.Artists, f.Seconds, f.ISRC, f.Upload)
 }
 
-func recall(memory string) (files []File, err error) {
+func recall(memory, advice string) (files []File, err error) {
 	b, err := os.ReadFile(memory)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -301,7 +422,7 @@ func recall(memory string) (files []File, err error) {
 		return nil, err
 	}
 	if err := json.Unmarshal(b, &files); err != nil {
-		return nil, fmt.Errorf("%s is damaged: %w", memory, err)
+		return nil, fmt.Errorf("%s is damaged (%w); %s", memory, err, advice)
 	}
 	return files, nil
 }
@@ -309,60 +430,122 @@ func recall(memory string) (files []File, err error) {
 // aFew songs the disk will not give out are the songs' fault, not the disk's.
 const aFew = 5
 
-// tags fills in files, from before where a file is still the same.
-func (s Scanner) tags(ctx context.Context, root string, files, before []File) error {
-	type key struct {
-		path          string
-		size, changed int64
-	}
-	known := map[key]File{}
-	for _, f := range before {
-		if f.Form == form {
-			known[key{f.Path, f.Size, f.Changed}] = f
-		}
+// tags fills in files, from before where a file is still the same. skipped
+// tells the owner of songs without names.
+func (s Scanner) tags(ctx context.Context, root string, files, before []File) (skipped []string, err error) {
+	known := map[string]File{}
+	for _, f := range slices.Backward(before) { // Removed puts what is long gone last
+		known[f.Path] = f
 	}
 	var fresh, unmet []int // unmet were never read, the others in fresh failed before
 	for i, f := range files {
-		k, ok := known[key{f.Path, f.Size, f.Changed}]
+		k, ok := known[f.Path]
+		same := ok && k.Size == f.Size && k.Changed == f.Changed && k.Form == form(f.Path)
 		if ok {
+			// The old names hold until there are new ones.
 			files[i] = k
-		} else {
+		}
+		if !same {
+			files[i].Size, files[i].Changed, files[i].Form, files[i].Error = f.Size, f.Changed, 0, ""
 			unmet = append(unmet, i)
 		}
-		if !ok || k.Error != "" {
+		if !same || k.Error != "" {
 			fresh = append(fresh, i)
 		}
 	}
-	unread, err := read(ctx, root, s.Reader, files, fresh)
-	failed, example := 0, ""
+	failed, err := read(ctx, root, s.Reader, files, fresh)
+	about := func(i int) string { return files[i].Path + ": " + files[i].Error }
+	away, closed, broken := 0, 0, 0
+	var absent, locked, example string
 	for _, i := range unmet {
-		if unread[i] {
-			failed++
-			example = files[i].Path + ": " + files[i].Error
+		if failed[i] == unread {
+			away++
+			absent = about(i)
 		}
 	}
-	if err == nil && failed > aFew && failed*100 > len(unmet) {
-		err = fmt.Errorf("%w: %d of %d, such as %s", ErrUnread, failed, len(unmet), example)
+	for _, i := range fresh {
+		if files[i].Error != "" && files[i].Title == "" {
+			broken++
+			example = about(i)
+			if failed[i] == denied {
+				closed++
+				locked = example
+			}
+		}
+	}
+	switch {
+	case err != nil:
+	case away > aFew && away*100 > len(unmet):
+		err = fmt.Errorf("%w: %d of %d, such as %s", ErrUnread, away, len(unmet), absent)
+	case closed > aFew && closed*10 > len(files):
+		err = fmt.Errorf("%w: %d of %d songs, such as %s", ErrClosed, closed, len(files), locked)
 	}
 	if err != nil {
 		// Failures count anew next time, or a disk that stays away would pass then.
 		for _, i := range unmet {
-			if f := files[i]; f.Error != "" {
-				files[i] = File{Path: f.Path, Size: f.Size, Changed: f.Changed}
+			if files[i].Error != "" {
+				files[i].Error, files[i].Form = "", 0
 			}
 		}
+		return nil, err
 	}
-	return err
+	if locked != "" {
+		example = locked // the one the owner can do something about
+	}
+	if broken > 0 {
+		skipped = []string{fmt.Sprintf("the tags of %d songs, such as %s", broken, example)}
+		s.say("cannot read %s", skipped[0])
+	}
+	return skipped, nil
+}
+
+// lost is where a disk check puts what it found. Every ext4 disk has it.
+const lost = "lost+found"
+
+// Others are rubbish bins, snapshots and thumbnails of Synology, QNAP, Windows
+// and macOS. Those that begin with a dot are skipped anyway.
+var system = []string{"#recycle", "#snapshot", "@eaDir", "@Recycle", "@Recently-Snapshot", "$RECYCLE.BIN", "System Volume Information", "Network Trash Folder"}
+
+// System says whether a folder of this name belongs to the system or a NAS.
+// Whole names count, as artists may begin with the same signs.
+func System(name string) bool {
+	return name == lost || slices.ContainsFunc(system, func(s string) bool { return strings.EqualFold(s, name) })
+}
+
+// passed says whether scans leave the folder out by its name alone. Only the
+// system can read its own lost+found; one that can be read may be an album.
+func passed(name string) bool { return name != lost && System(name) }
+
+func inSystem(file string) bool {
+	return slices.ContainsFunc(strings.Split(path.Dir(file), "/"), passed)
 }
 
 // atOnce is how many folders are read at the same time. On a network share
 // nearly all the time goes into waiting for answers.
 const atOnce = 16
 
-// walk lists the songs below root in the order of their paths.
-func (s Scanner) walk(ctx context.Context, root string) ([]File, error) {
+// walked is what a walk came across.
+type walked struct {
+	files   []File
+	shut    []shut
+	folders int
+}
+
+// shut is a folder that cannot be read. paths are the parts of it concerned,
+// which is the folder itself or some of its files.
+type shut struct {
+	dir   string
+	paths []string
+	why   error
+	kept  int // songs known from before
+}
+
+// walk lists the songs below root in the order of their paths. In a folder of
+// thrown out songs, thrown, nothing is skipped by name. Links are not followed:
+// they can lead to songs that are here under another name, or thrown out.
+func (s Scanner) walk(ctx context.Context, root string, thrown bool) (*walked, error) {
 	var (
-		files []File
+		out   walked
 		first error
 		mu    sync.Mutex
 		all   sync.WaitGroup
@@ -372,11 +555,11 @@ func (s Scanner) walk(ctx context.Context, root string) ([]File, error) {
 	visit = func(dir string) {
 		defer all.Done()
 		slots <- struct{}{}
-		found, below, odd, err := list(ctx, root, dir)
+		f, err := list(ctx, root, dir, thrown)
 		<-slots
 		mu.Lock()
 		defer mu.Unlock()
-		for _, name := range odd {
+		for _, name := range f.odd {
 			s.say("skipped, as its name is not valid UTF-8: %q", name)
 		}
 		if first == nil {
@@ -385,8 +568,12 @@ func (s Scanner) walk(ctx context.Context, root string) ([]File, error) {
 		if first != nil {
 			return
 		}
-		files = append(files, found...)
-		for _, d := range below {
+		out.folders++
+		out.files = append(out.files, f.files...)
+		if f.why != nil {
+			out.shut = append(out.shut, shut{dir: cmp.Or(dir, "."), paths: f.shut, why: f.why})
+		}
+		for _, d := range f.below {
 			all.Add(1)
 			go visit(d)
 		}
@@ -394,47 +581,82 @@ func (s Scanner) walk(ctx context.Context, root string) ([]File, error) {
 	all.Add(1)
 	go visit("")
 	all.Wait()
-	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	return files, first
+	if first != nil {
+		return nil, first
+	}
+	slices.SortFunc(out.files, byPath)
+	slices.SortFunc(out.shut, func(a, b shut) int { return strings.Compare(a.dir, b.dir) })
+	return &out, nil
 }
 
-// list reads one folder; dir is relative to root. odd are names JSON cannot
-// hold, so neither scan.py nor the memory could find them again.
-func list(ctx context.Context, root, dir string) (files []File, below, odd []string, err error) {
+func isSound(name string) bool { return slices.Contains(sound, strings.ToLower(path.Ext(name))) }
+
+// folder is what one folder holds. odd are names JSON cannot hold, so neither
+// scan.py nor the memory could find them again. shut are parts that cannot be
+// read, which may be all of it.
+type folder struct {
+	files            []File
+	below, odd, shut []string
+	why              error
+}
+
+// list reads one folder; dir is relative to root. Only the root must be readable.
+func list(ctx context.Context, root, dir string, thrown bool) (f folder, err error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, nil, err
+		return f, err
 	}
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
-	if dir != "" && errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil, nil // moved while the library was read
-	} else if err != nil {
-		return nil, nil, nil, err
+	switch {
+	case err == nil:
+	case dir == "":
+		return f, err
+	case errors.Is(err, fs.ErrNotExist): // moved while the library was read
+		return f, nil
+	default:
+		return folder{shut: []string{dir}, why: err}, nil
 	}
 	for _, e := range entries {
 		at := path.Join(dir, e.Name())
 		switch {
-		case strings.HasPrefix(e.Name(), "."):
-		case !e.IsDir() && !(e.Type().IsRegular() && slices.Contains(sound, strings.ToLower(path.Ext(at)))):
+		case strings.HasPrefix(e.Name(), "."), !thrown && passed(e.Name()):
+		case !e.IsDir() && !(e.Type().IsRegular() && isSound(at)):
 		case !utf8.ValidString(e.Name()):
-			odd = append(odd, at)
+			f.odd = append(f.odd, at)
 		case e.IsDir():
-			below = append(below, at)
+			f.below = append(f.below, at)
 		default:
 			info, err := e.Info()
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			} else if err != nil {
-				return nil, nil, nil, err
+				f.shut, f.why = append(f.shut, at), err
+				continue
 			}
-			files = append(files, File{Path: at, Size: info.Size(), Changed: info.ModTime().Unix()})
+			f.files = append(f.files, File{Path: at, Size: info.Size(), Changed: info.ModTime().Unix()})
 		}
 	}
-	return files, below, odd, nil
+	if len(f.below) > 0 || dir == "" {
+		// Some folders give out names but nothing behind them. That is one locked
+		// folder, not one for each name.
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir)) + "/."); errors.Is(err, fs.ErrPermission) {
+			if dir == "" {
+				return f, err
+			}
+			return folder{shut: []string{dir}, why: err}, nil
+		}
+	}
+	return f, nil
 }
 
-// read asks scan.py for the tags of fresh. unread are those the disk did not
-// give out, unlike files that are no proper songs.
-func read(ctx context.Context, root, reader string, files []File, fresh []int) (unread map[int]bool, err error) {
+// Why the disk did not give out a file, unlike one that is no proper song.
+const (
+	unread = "unread"
+	denied = "denied" // the disk is there, but the helper has no right to the file
+)
+
+// read asks scan.py for the tags of fresh. failed says which the disk
+// did not give out; those keep the names they had.
+func read(ctx context.Context, root, reader string, files []File, fresh []int) (failed map[int]string, err error) {
 	if len(fresh) == 0 {
 		return nil, nil
 	}
@@ -455,13 +677,13 @@ func read(ctx context.Context, root, reader string, files []File, fresh []int) (
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	unread = map[int]bool{}
-	lines, count := bufio.NewScanner(out), 0
+	failed, answered := map[int]string{}, map[int]bool{}
+	lines := bufio.NewScanner(out)
 	lines.Buffer(nil, 4<<20)
 	for lines.Scan() {
 		var f struct {
 			File
-			Unread bool `json:"unread"`
+			Failed string `json:"failed"`
 		}
 		if json.Unmarshal(lines.Bytes(), &f) != nil {
 			continue
@@ -470,18 +692,27 @@ func read(ctx context.Context, root, reader string, files []File, fresh []int) (
 		if !ok {
 			continue
 		}
+		answered[i] = true
+		if f.Failed != "" {
+			failed[i] = f.Failed
+			files[i].Error, files[i].Form = cmp.Or(f.Error, f.Failed), form(files[i].Path)
+			continue
+		}
 		f.Path, f.Size, f.Changed = files[i].Path, files[i].Size, files[i].Changed
-		f.Form = form
-		files[i], unread[i] = f.File, f.Unread
-		count++
+		f.Form = form(f.Path)
+		files[i] = f.File
 	}
+	_, _ = io.Copy(io.Discard, out) // or a program with more to say would never end
 	if err := errors.Join(lines.Err(), cmd.Wait()); err != nil {
-		return unread, fmt.Errorf("cannot read the tags: %w", err)
+		return failed, fmt.Errorf("cannot read the tags: %w", err)
 	}
-	if count != len(fresh) {
-		return unread, fmt.Errorf("the tags of %d songs could not be read", len(fresh)-count)
+	for _, i := range fresh {
+		if !answered[i] { // the answer made no sense
+			failed[i] = unread
+			files[i].Error, files[i].Form = "no usable answer from the tag reader", form(files[i].Path)
+		}
 	}
-	return unread, nil
+	return failed, nil
 }
 
 // Save writes v as JSON so that a crash leaves the old file or the new one.
@@ -504,8 +735,23 @@ func ReplaceMode(path string, b []byte, mode fs.FileMode) error {
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(b)
-	if err := errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
+	if err := errors.Join(err, Settle(f, mode)); err != nil {
 		return err
 	}
 	return os.Rename(f.Name(), path)
+}
+
+// chmod can be refused, see Settle.
+var chmod = (*os.File).Chmod
+
+// Settle sets the permissions of a new file, brings it to the disk and closes
+// it. Some network shares and USB disks give every file the same permissions
+// and refuse others, and some know no sync. The file is good all the same.
+func Settle(f *os.File, mode fs.FileMode) error {
+	_ = chmod(f, mode)
+	err := f.Sync()
+	if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.EINVAL) {
+		err = nil
+	}
+	return errors.Join(err, f.Close())
 }
