@@ -14,6 +14,8 @@ Keeps a music library in step with playlists on Spotify and YouTube. Paste a lin
 
 A HolyArrs plugin can bring FFmpeg along, and other programs only if HolyArrs agrees first. Downloading also needs yt-dlp, which needs programs of its own and new versions often. So there is a **plugin**, which is the page, and a **helper**, a container that does the work. They talk through one shared folder and open no port.
 
+**Planned:** one plugin with everything inside and no helper to set up. HolyArrs is open to it, but it is a bigger rebuild and will take some time. Until then the two parts stay and get updates.
+
 ## Set up
 
 You need HolyArrs 1.4 or newer in Docker, on a computer with a 64-bit Intel, AMD or ARM processor. The steps are for Docker Compose; without it, see [docker run](#docker-run) and [Unraid](#unraid).
