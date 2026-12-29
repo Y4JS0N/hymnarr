@@ -43,17 +43,17 @@ func TestARecordingIsFoundAgainAfterAMove(t *testing.T) {
 		l.Library = library.New([]library.File{f})
 	}
 	at("Band/Eins.mp3", "rec", "")
-	n := l.brainz(brainz.Recording{ID: "rec", Codes: []string{"AABBB2600001"}}, nil)
+	n := l.brainz(brainz.Recording{ID: "rec", Codes: []string{"AABBB2600001", "AABBB2600002"}}, nil)
 	l.site.songs[0].ISRC = "AABBB2600001"
 	l.run(t, nil)
-	for _, f := range [][3]string{{"Band/Album/01 Eins.mp3", "rec", ""}, {"Band/Album/01 Eins.flac", "", "AABBB2600001"}} {
+	for _, f := range [][3]string{{"Band/Album/01 Eins.mp3", "rec", ""}, {"Band/Album/01 Eins.flac", "", "AABBB2600001"}, {"Band/Album/01 Eins.opus", "", "AABBB2600002"}} {
 		at(f[0], f[1], f[2])
 		if _, c := l.run(t, nil); c.Here != 1 || l.State.Lists[0].Songs[0].Path != f[0] {
 			t.Errorf("%s: %+v %+v", f[0], c, l.State.Lists[0].Songs[0])
 		}
 	}
 	l.Library = library.New(nil) // now someone removed it
-	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 || *n != 1 {
+	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 || *n != 2 {
 		t.Errorf("asked for %q: %+v, %d questions", asked, c, *n)
 	}
 }
@@ -92,10 +92,62 @@ func TestASharedCodeIsConfirmed(t *testing.T) {
 				t.Errorf("%s, thrown out %v: asked for %q", c.what, thrown, asked)
 			}
 			known := l.State.Lists[0].Songs[0].Known
-			if known == nil || len(known.Codes) != map[string]int{"": 2, "a": 1}[c.want] {
+			if known == nil || len(known.Sure) != map[string]int{"": 2, "a": 1}[c.want] {
 				t.Errorf("%s: %+v", c.what, known)
 			}
 		}
+	}
+}
+
+// A closer file with a shared code does not hide the right one.
+func TestAnotherFileMayBeTheRecording(t *testing.T) {
+	const own, shared, second = "AABBB2600001", "AABBB2600002", "AABBB2600003"
+	for _, thrown := range []bool{false, true} {
+		x := song("a", "Calling")
+		x.ISRC = own
+		l := newLab(t, x)
+		wrong, right := file("Band/Falling.mp3", "Falling"), file("Band/Der Ruf.mp3", "Der Ruf")
+		wrong.ISRC, right.ISRC, right.Seconds = shared, second, 201
+		if lib := library.New([]library.File{wrong, right}); thrown {
+			l.Removed = lib
+		} else {
+			l.Library = lib
+		}
+		n := 0
+		l.Recording = func(want match.Song) (brainz.Recording, error) {
+			if n++; want.ISRC == shared {
+				return brainz.Recording{}, nil
+			}
+			return brainz.Recording{ID: "one", Codes: []string{own, shared, second}}, nil
+		}
+		for range 2 { // the second run asks nothing
+			if asked, _ := l.run(t, nil); asked != "" || n != 3 || !thrown && l.State.Lists[0].Songs[0].Path != "Band/Der Ruf.mp3" {
+				t.Errorf("thrown out %v: asked for %q after %d questions, %+v", thrown, asked, n, l.State.Lists[0].Songs[0])
+			}
+		}
+	}
+}
+
+// While MusicBrainz is away a replaced file is not known, but later it is.
+func TestAReplacedFileIsKnownLater(t *testing.T) {
+	x := song("a", "Uno")
+	x.ISRC = "AABBB2600001"
+	l := newLab(t, x)
+	f := file("Band/Eins.mp3", "Eins")
+	f.Recording = "one"
+	l.Library = library.New([]library.File{f})
+	answer := brainz.Recording{ID: "one", Codes: []string{"AABBB2600001", "AABBB2600002"}}
+	l.brainz(answer, nil)
+	l.run(t, nil)
+	f.Path, f.Recording, f.ISRC = "Band/Eins.flac", "", "AABBB2600002"
+	l.Library = library.New([]library.File{f})
+	l.brainz(brainz.Recording{}, brainz.ErrAway)
+	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 {
+		t.Errorf("away: asked for %q, %+v", asked, c)
+	}
+	l.brainz(answer, nil)
+	if asked, c := l.run(t, nil); asked != "" || c.Here != 1 {
+		t.Errorf("back: asked for %q, %+v", asked, c)
 	}
 }
 

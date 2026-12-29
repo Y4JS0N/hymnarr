@@ -128,9 +128,7 @@ func (s *Syncer) look(x *Song) {
 	if !ok && want != nil {
 		if path, ok = s.Library.Find(*want); !ok {
 			// The file may have moved since MusicBrainz told which one it is.
-			if r := x.Known; r != nil {
-				path, _, ok = s.Library.Recorded(*want, r.ID, r.Codes)
-			}
+			path, ok = s.byRecording(s.Library, x, want)
 			if !ok {
 				path, ok = s.onAlbum(x)
 			}
@@ -201,42 +199,65 @@ func (s *Syncer) recorded(x *Song) bool {
 	if s.Recording == nil || x.Link != "" || x.Pick != "" || want == nil {
 		return false
 	}
-	r, err := s.Recording(*want)
-	if err != nil && !errors.Is(err, context.Canceled) && !s.away {
-		s.away = errors.Is(err, brainz.ErrAway)
-		s.Say("%s: %v", x.name(), err)
-	}
-	if r.ID == "" {
+	r, err := s.ask(x, *want)
+	if err != nil || r.ID == "" {
 		return false
 	}
 	x.Recording = r.ID // for the tags of the download
-	// Its other codes may belong to other recordings too, so MusicBrainz has to
-	// confirm the one that led to a file.
 	own := match.Prepare(*want)
-	x.Known = &brainz.Recording{ID: r.ID, Codes: []string{own.Code(r.Codes)}}
-	find := func(l *library.Library) (string, bool) {
-		path, code, ok := l.Recorded(*want, r.ID, r.Codes)
-		if ok && code != "" && !slices.Contains(x.Known.Codes, code) {
-			same, err := s.Recording(match.Song{ISRC: code, Seconds: want.Seconds})
-			if err != nil || same.ID != r.ID {
-				return "", false
-			}
-			x.Known.Codes = append(x.Known.Codes, code)
-		}
-		return path, ok
-	}
-	if path, ok := find(s.Library); ok {
+	x.Known = &Known{Recording: r, Sure: []string{own.Code(r.Codes)}}
+	if path, ok := s.byRecording(s.Library, x, want); ok {
 		s.Say("the library has %s as %s", x.name(), path)
 		s.here(x, path)
 		return true
 	}
 	if s.Removed != nil && !x.asked() {
-		if _, ok := find(s.Removed); ok {
+		if _, ok := s.byRecording(s.Removed, x, want); ok {
 			x.State, x.Path = Gone, ""
 			return true
 		}
 	}
 	return false
+}
+
+// byRecording finds the file of a song that MusicBrainz knows. A code may belong
+// to another recording too, so MusicBrainz has to confirm the one that leads to
+// a file. If it does not, another file may still be the right one.
+func (s *Syncer) byRecording(l *library.Library, x *Song, want *match.Song) (string, bool) {
+	k := x.Known
+	if k == nil {
+		return "", false
+	}
+	codes := slices.Clone(k.Codes)
+	for {
+		path, code, ok := l.Recorded(*want, k.ID, codes)
+		if !ok || code == "" || slices.Contains(k.Sure, code) {
+			return path, ok
+		}
+		r, err := s.ask(x, match.Song{ISRC: code, Seconds: want.Seconds})
+		if err == nil && r.ID == k.ID {
+			k.Sure = append(k.Sure, code)
+			return path, true
+		}
+		isIt := func(c string) bool { return c == code }
+		if err == nil {
+			k.Codes = slices.DeleteFunc(k.Codes, isIt)
+		}
+		codes = slices.DeleteFunc(codes, isIt)
+	}
+}
+
+// ask asks MusicBrainz and says once in a run that it does not answer.
+func (s *Syncer) ask(x *Song, about match.Song) (brainz.Recording, error) {
+	if s.Recording == nil {
+		return brainz.Recording{}, brainz.ErrAway
+	}
+	r, err := s.Recording(about)
+	if err != nil && !errors.Is(err, context.Canceled) && !s.away {
+		s.away = errors.Is(err, brainz.ErrAway)
+		s.Say("%s: %v", x.name(), err)
+	}
+	return r, err
 }
 
 // here notes where in the library the song is.
