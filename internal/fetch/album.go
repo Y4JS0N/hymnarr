@@ -30,7 +30,7 @@ func (p *Place) find(ctx context.Context, s Searcher, not []string) (Found, bool
 	}
 	var beside []spotify.Track
 	for _, t := range p.Beside {
-		if t.Number > 0 && t.Number != p.Song.Number && max(t.Disc, 1) == max(p.Song.Disc, 1) {
+		if t.Album == p.Song.Album && t.AlbumArtist == p.Song.AlbumArtist && t.Date == p.Song.Date && t.Number > 0 && t.Number != p.Song.Number && max(t.Disc, 1) == max(p.Song.Disc, 1) {
 			beside = append(beside, t)
 		}
 	}

@@ -90,9 +90,10 @@ type Prepared struct {
 	pieces  []string // the names in artists such as "A & B" or "AdeleVEVO"
 	codes   []string // the ISRCs, tidied up
 	makes   []string // the kinds of version a channel is called after
-	names   text     // all artists
-	line    text     // the whole title
-	called  text     // the song's name alone
+	acts    []act
+	names   text // all artists
+	line    text // the whole title
+	called  text // the song's name alone
 }
 
 func Prepare(s Song) Prepared {
@@ -101,7 +102,10 @@ func Prepare(s Song) Prepared {
 	for _, a := range s.Artists {
 		p.artists = append(p.artists, foldName(a))
 		p.pieces = append(p.pieces, pieces(a)...)
-		p.makes = append(p.makes, makes(a)...)
+		p.makes = append(p.makes, kindsIn(channels, a)...)
+		if k := kindsIn(copies, a); k != nil {
+			p.acts = append(p.acts, act{k, pieces(a), read(a)})
+		}
 	}
 	p.makes = all(p.makes, nil)
 	p.title = parse(s.Title, p.artists)
@@ -152,7 +156,7 @@ func (want *Prepared) score(have *Prepared) float64 {
 		s = min(s, 0.6)
 	}
 	// "Adele Karaoke" does not say in each title that Adele is not singing.
-	if !slices.Equal(want.makes, have.makes) && !slices.Equal(all(w.versions, want.makes), all(h.versions, have.makes)) {
+	if a, b := want.made(have), have.made(want); !slices.Equal(a, b) && !slices.Equal(all(w.versions, a), all(h.versions, b)) {
 		s = min(s, 0.6)
 	}
 	// "Kings of Leon" are not Leon, and any album may have an "Intro". Only the
@@ -174,15 +178,49 @@ func (want *Prepared) score(have *Prepared) float64 {
 var everywhere = regexp.MustCompile(`^(intro|outro|interlude|intermission|skit|prelude|prolog(ue)?|epilog(ue)?|untitled|freestyle)$`)
 
 // channels are the versions that whole channels make, often under the plain
-// name of the song. "Adele Tribute Band" is not Adele.
-var channels = regexp.MustCompile(`(?i)\b(karaoke|instrumental|nightcore|tribute|cover|8d|sped[\s-]*up|speed[\s-]*up|slowed)s?\b`)
+// name of the song. Acts that copy an artist do so too, but "Cover Drive" is a band.
+var (
+	channels = regexp.MustCompile(`(?i)\b(karaoke|instrumental|nightcore)s?\b`)
+	copies   = regexp.MustCompile(`(?i)\b(tribute|cover|8d|sped[\s-]*up|speed[\s-]*up|slowed)s?\b`)
+)
 
-// makes are the kinds of version an artist's name speaks of.
-func makes(artist string) (out []string) {
-	for _, m := range channels.FindAllStringSubmatch(artist, -1) {
-		out = append(out, noteKinds(m[1])...)
+func kindsIn(re *regexp.Regexp, artist string) (out []string) {
+	for _, m := range re.FindAllStringSubmatch(artist, -1) {
+		if strings.EqualFold(m[1], "tribute") {
+			out = append(out, "cover")
+		}
+		out = append(out, kinds(m[1])...)
 	}
 	return out
+}
+
+// act is an artist whose name may say that it copies another one.
+type act struct {
+	kinds  []string
+	pieces []string
+	name   text
+}
+
+// made are the kinds of version the artists of p stand for, next to the song
+// of other. An act counts when it is named after an artist of the other song,
+// or when nobody else on this one is an artist of it.
+func (p *Prepared) made(other *Prepared) []string {
+	if len(p.acts) == 0 {
+		return p.makes
+	}
+	shared := func(names []string) bool {
+		return slices.ContainsFunc(names, func(n string) bool { return slices.Contains(other.pieces, n) })
+	}
+	out := slices.Clone(p.makes)
+	for _, a := range p.acts {
+		if shared(a.pieces) { // the act is an artist of both
+			continue
+		}
+		if !shared(p.pieces) || slices.ContainsFunc(other.artists, func(n string) bool { return a.name.count(n) > 0 }) {
+			out = append(out, a.kinds...)
+		}
+	}
+	return all(out, nil)
 }
 
 // all are the kinds of both, sorted and each once.
@@ -323,7 +361,7 @@ func (want Prepared) SameVersion(have Prepared) (alike float64, ok bool) {
 	w := want.title
 	h, _ := want.reading(&have, 0)
 	artist, _ := artistScore(&want, &have)
-	ok = artist >= 0.9 && w.number == h.number && slices.Equal(want.makes, have.makes) &&
+	ok = artist >= 0.9 && w.number == h.number && slices.Equal(want.made(&have), have.made(&want)) &&
 		slices.Equal(w.versions, h.versions) && !otherNote(w, h, 0)
 	return ratio(w.name, h.name), ok
 }

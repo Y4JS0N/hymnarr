@@ -97,3 +97,18 @@ func TestSongsBeside(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// A song that waits its turn does not show why it failed before.
+func TestRetryForgetsTheError(t *testing.T) {
+	l := newLab(t, song("a", "One"))
+	l.site.fail["a"] = errors.New("offline")
+	l.run(t, nil)
+	x := l.State.Lists[0].Songs[0]
+	if x.State != Failed || x.Error == "" {
+		t.Fatalf("%q %q", x.State, x.Error)
+	}
+	l.do(t, Ask{Do: Retry, Song: "a"}, true)
+	if x = l.State.Lists[0].Songs[0]; x.State != "" || x.Error != "" {
+		t.Errorf("%q %q", x.State, x.Error)
+	}
+}

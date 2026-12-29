@@ -62,6 +62,9 @@ func TestFindOnTheAlbum(t *testing.T) {
 			}
 			tracks = append(tracks, r)
 		}
+		for i := range 4 { // a playlist holds other albums too
+			beside = append(beside, spotify.Track{Title: fmt.Sprint("Other ", i), Artists: band, Album: "Other", AlbumArtist: "Band", Number: 4 + i, Seconds: 150})
+		}
 		if c.change != nil {
 			tracks = c.change(tracks)
 		}

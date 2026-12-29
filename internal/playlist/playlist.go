@@ -375,10 +375,10 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		if x.State == Got { // left over from a run that could not file it
 			file(x, l)
 		}
-		if x.State == "" && !loose(x) {
-			x.Error = closed
-		} else if x.Error == closed {
-			x.Error = ""
+		if x.State == "" { // an old failure is not why it waits
+			if x.Error = ""; !loose(x) {
+				x.Error = closed
+			}
 		}
 		return (!x.Left || x.asked()) && (x.State == "" || (x.State == Failed || x.State == NoMatch) && late(x)) &&
 			open(x) && !s.Dry && (s.Limit <= 0 || tries < s.Limit) && loose(x)
