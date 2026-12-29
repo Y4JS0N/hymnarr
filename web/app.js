@@ -285,7 +285,7 @@ function missingRow(x) {
     el('div', { className: 'what' },
       el('p', { className: 'name' }, name(x)),
       el('p', { className: 'sub' }, sub),
-      x.error && (x.state === 'failed' || x.state === 'got') ? el('p', { className: 'sub bad-text' }, W.errors[shortError(x.error)] || shortError(x.error)) : null),
+      x.error && (x.state !== 'gone' && x.state !== 'nomatch') ? el('p', { className: 'sub bad-text' }, W.errors[shortError(x.error)] || shortError(x.error)) : null),
     isOpen(x, 'link') ? linkForm(x) : el('div', { className: 'acts' },
       gone ? act(W.bring, x.id, { do: 'bring', song: x.id }, name(x)) : null,
       x.state === 'failed' || x.state === 'nomatch' ? act(W.retry, x.id, { do: 'retry', song: x.id }, name(x)) : null,

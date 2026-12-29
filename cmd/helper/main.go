@@ -103,7 +103,7 @@ func get(ctx context.Context, link, dir string, known upload.Artists) error {
 			return err
 		}
 		for _, t := range l.Tracks {
-			r, err := g.Get(ctx, t, dir)
+			r, err := g.Get(ctx, t, l.Tracks, dir)
 			say(t, r, err)
 		}
 	}

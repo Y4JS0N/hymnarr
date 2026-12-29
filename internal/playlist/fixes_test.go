@@ -515,18 +515,21 @@ func TestUnknownArtistsDoNotPileUp(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "Band"), nil, 0o644); err != nil { // in the way of the artist's folder
 		t.Fatal(err)
 	}
-	if asked, c := l.run(t, nil); asked != "a b c d e f" || c.Here != 1 || c.Got != 5 {
+	if asked, c := l.run(t, nil); asked != "a b c" || c.Here != 1 || c.Got != 2 || len(l.site.looked) != 7 {
 		t.Errorf("asked for %q: %+v", asked, c)
 	}
 	for range 3 {
-		if asked, _ := l.run(t, nil); asked != "" {
-			t.Fatalf("then asked for %q", asked)
+		if asked, _ := l.run(t, nil); asked != "" || len(l.site.looked) > 0 {
+			t.Fatalf("then asked for %q and looked up %q", asked, l.site.looked)
 		}
+	}
+	if x := l.State.Lists[0].Songs[9]; x.Error != closed || x.State != "" {
+		t.Errorf("the page says %q %q", x.State, x.Error)
 	}
 	if err := os.Remove(filepath.Join(root, "Band")); err != nil {
 		t.Fatal(err)
 	}
-	if asked, c := l.run(t, nil); asked != "g h i j" || c.Here != 10 {
+	if asked, c := l.run(t, nil); asked != "d e f g h i j" || c.Here != 10 {
 		t.Errorf("at last asked for %q: %+v", asked, c)
 	}
 }
@@ -669,6 +672,12 @@ func (n named) Get(ctx context.Context, x *Song) (upload.Track, fetch.Report, er
 	return t, r, err
 }
 
+func (n named) Look(ctx context.Context, link string) (upload.Track, error) {
+	t, err := n.site.Look(ctx, link)
+	t.Artists = []string{n.artist[link[strings.LastIndex(link, "/")+1:]]}
+	return t, err
+}
+
 func TestLinkedArtistFoldersDoNotCloseASet(t *testing.T) {
 	l := newLab(t)
 	root := l.put(t, file("Third/Third.flac", "Third"))
@@ -696,7 +705,7 @@ func TestLinkedArtistFoldersDoNotCloseASet(t *testing.T) {
 		l.site.songs = append(l.site.songs, sounds(id))
 	}
 	l.Remote = named{l.site, artist}
-	if asked, _ := l.run(t, nil); asked != "a b c d e" {
+	if asked, _ := l.run(t, nil); asked != "a b" {
 		t.Errorf("of one artist asked for %q", asked)
 	}
 	if asked, _ := l.run(t, nil); asked != "" {

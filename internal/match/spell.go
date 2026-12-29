@@ -41,6 +41,7 @@ var (
 	// Without the apostrophe only these: "Raisin" is not "Raising".
 	sung    = regexp.MustCompile(`^(\pL{5,}|com|danc|do|feel|fuck|go|liv|look|lov|mov|noth|rock|roll|runn|talk|wait|walk)in$`)
 	number  = regexp.MustCompile(`^\d+$`)
+	ooh     = regexp.MustCompile(`^o+h+$`)
 	article = regexp.MustCompile(`^(the|an?|der|die|das)$`)
 	// about are words that tell of the video when they stand at the end.
 	about = regexp.MustCompile(`^(official|unofficial|music|video|audio|visuali[sz]er|lyrics?|hd|hq|4k)$`)
@@ -51,6 +52,7 @@ var spellings = map[string]string{
 	"pt": "part", "vol": "volume", "&": "and", "+": "and", "n": "and", "und": "and", "u": "you",
 	"o": "of", "ol": "old", "lil": "little", "cause": "because", "cuz": "because", "coz": "because",
 	"nite": "night", "tonite": "tonight", "thru": "through", "tho": "though", "til": "till", "okay": "ok",
+	"ur": "your", "luv": "love", "em": "them", "bout": "about",
 	"grey": "gray", "centre": "center", "theatre": "theater", "versus": "vs",
 	"mr": "mister", "sgt": "sergeant", "ms": "miss", "prolog": "prologue", "epilog": "epilogue",
 	"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9",
@@ -59,7 +61,34 @@ var spellings = map[string]string{
 // spoken are two words that are often written as one.
 var spoken = map[string][2]string{
 	"wanna": {"want", "to"}, "gonna": {"going", "to"}, "gotta": {"got", "to"},
+	"gimme": {"give", "me"}, "lemme": {"let", "me"}, "cannot": {"can", "not"},
 	"lotta": {"lot", "of"}, "kinda": {"kind", "of"}, "outta": {"out", "of"},
+}
+
+// short are words that were drawn together. Without the apostrophe only those
+// that are no other word: "Ill" and "Were" are. "She'd" can be two things.
+var short = []struct {
+	re *regexp.Regexp
+	to string
+}{
+	{regexp.MustCompile(`(?i)\bcan'?t\b`), "can not"},
+	{regexp.MustCompile(`(?i)\bwon't\b`), "will not"},
+	{regexp.MustCompile(`(?i)\b(do|does|did|is|are|was|were|would|could|should|have|has|had)(n't|nt)\b`), "$1 not"},
+	{regexp.MustCompile(`(?i)\bi'?m\b`), "i am"},
+	{regexp.MustCompile(`(?i)\b(i|you|we|they)'ve\b`), "$1 have"},
+	{regexp.MustCompile(`(?i)\b(you|we|they)'re\b`), "$1 are"},
+	{regexp.MustCompile(`(?i)\b(i|you|he|she|it|we|they|that|there)'ll\b`), "$1 will"},
+	{regexp.MustCompile(`(?i)\b(he|she|it|that|what|there|here|where|who|how)'s\b`), "$1 is"},
+	{regexp.MustCompile(`(?i)\blet'?s\b`), "let us"},
+}
+
+// long writes them out.
+func long(name string) string {
+	name = strings.ReplaceAll(name, "’", "'")
+	for _, s := range short {
+		name = s.re.ReplaceAllString(name, s.to)
+	}
+	return name
 }
 
 // after "Part" these are numbers too.
@@ -72,12 +101,16 @@ var numbers = map[string]string{
 var umlauts = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "a\u0308", "ae", "o\u0308", "oe", "u\u0308", "ue",
 	"Ä", "ae", "Ö", "oe", "Ü", "ue", "A\u0308", "ae", "O\u0308", "oe", "U\u0308", "ue")
 
-// spell reads a name, and one with umlauts in both ways they are written.
+// spell reads a name, and one with umlauts or short forms in both ways they
+// are written.
 func spell(name string) []spelling {
 	name = rocknr.ReplaceAllString(plain(name), "$1 & $3")
 	out := []spelling{spellOne(name)}
-	if long := umlauts.Replace(name); long != name {
-		out = append(out, spellOne(long))
+	if wide := umlauts.Replace(name); wide != name {
+		out = append(out, spellOne(wide))
+	}
+	if s := spellOne(long(name)); s.spelt != out[0].spelt {
+		out = append(out, s)
 	}
 	return out
 }
@@ -108,6 +141,12 @@ func spellOne(name string) (s spelling) {
 			w = to
 		} else if w == "&" || w == "+" {
 			continue
+		}
+		if w == "st" && i < len(found)-1 { // at the end it is a street
+			w = "saint"
+		}
+		if ooh.MatchString(w) {
+			w = "oh"
 		}
 		if to, ok := numbers[w]; ok && len(words) > 0 && counted.MatchString(words[len(words)-1]) {
 			w = to

@@ -1,0 +1,99 @@
+package playlist
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Y4JS0N/hymnarr/internal/upload"
+)
+
+// Songs by others go on, however many of one closed folder come before them.
+func TestSongsBehindAClosedFolderGoOn(t *testing.T) {
+	for _, bands := range []string{"A A A A A Other Other Other Other Other", "A A B B C C D D Other Other"} {
+		l := newLab(t)
+		root := l.put(t, file("Third/Third.flac", "Third"))
+		for _, b := range []string{"A", "B", "C", "D"} {
+			if err := os.Symlink(t.TempDir(), filepath.Join(root, b)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		artist, others := map[string]string{}, 0
+		for i, b := range strings.Fields(bands) {
+			id := string(rune('a' + i))
+			artist[id] = b
+			l.site.songs = append(l.site.songs, sounds(id))
+			if b == "Other" {
+				others++
+			}
+		}
+		l.Remote = named{l.site, artist}
+		if _, c := l.run(t, nil); c.Here != others {
+			t.Errorf("%s: %+v", bands, c)
+		}
+		// Also those that come later.
+		artist["z"] = "Other"
+		l.site.songs = append(l.site.songs, sounds("z"))
+		if asked, c := l.run(t, nil); asked != "z" || c.Here != others+1 {
+			t.Errorf("%s: then asked for %q: %+v", bands, asked, c)
+		}
+	}
+}
+
+func TestALookThatFailsCounts(t *testing.T) {
+	l := newLab(t)
+	root := l.put(t, file("Third/Third.flac", "Third"))
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "Band")); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range strings.Fields("a b c d e f g h i j") {
+		l.site.songs = append(l.site.songs, sounds(id))
+	}
+	l.Remote = blind{later{l.site}}
+	if asked, c := l.run(t, ErrBlocked); asked != "a b" || c.Failed != 5 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+type blind struct{ later }
+
+func (blind) Look(context.Context, string) (upload.Track, error) {
+	return upload.Track{}, errors.New("offline")
+}
+
+func TestVideosBlockedInThisCountryDoNotStopTheRun(t *testing.T) {
+	for text, all := range map[string]bool{
+		"The uploader has not made this video available in your country": true,
+		"Requested format is not available":                              false, // YouTube may be refusing
+	} {
+		l := newLab(t)
+		for _, id := range strings.Fields("a b c d e f") {
+			l.site.songs = append(l.site.songs, song(id, "Song "+id))
+			l.site.fail[id] = errors.New("download: ERROR: [youtube] x: " + text)
+		}
+		l.site.songs = append(l.site.songs, song("x", "One"))
+		want, stop := "a b c d e f x", error(nil)
+		if !all {
+			want, stop = "a b c d e", ErrBlocked
+		}
+		if asked, _ := l.run(t, stop); asked != want {
+			t.Errorf("%s: asked for %q", text, asked)
+		}
+	}
+}
+
+func TestSongsBeside(t *testing.T) {
+	on := func(id, date string, n int) upload.Track {
+		x := song(id, id)
+		x.Album, x.Date, x.Number = "Rivers", date, n
+		return x
+	}
+	l := newLab(t, on("a", "2001", 1), on("b", "2001", 2), on("c", "2009", 1), song("d", "d"))
+	l.run(t, nil)
+	if got := l.beside(l.State.Lists[0].Songs[0]); len(got) != 1 || got[0].ID != "b" {
+		t.Errorf("%+v", got)
+	}
+}

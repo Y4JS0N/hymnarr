@@ -51,6 +51,7 @@ var versions = []version{
 // behind a dash. "Piano Man" and "Long Live" are just names.
 var noted = []version{
 	{"live", regexp.MustCompile(`(?i)(^live\b|\blive\s*(/.*)?$)`)},
+	{"cover", regexp.MustCompile(`(?i)\btribute\b`)},
 	{"demo", regexp.MustCompile(`(?i)\bdemo\b`)},
 	{"piano", regexp.MustCompile(`(?i)\bpiano\b`)},
 	{"a cappella", regexp.MustCompile(`(?i)\ba\s?cap+ella\b`)},

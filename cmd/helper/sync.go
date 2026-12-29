@@ -224,8 +224,19 @@ func (r *remote) Get(ctx context.Context, x *playlist.Song) (upload.Track, fetch
 	case t.Link != "":
 		return r.get.GetUpload(ctx, t, x.Named, r.known, r.inbox)
 	}
-	report, err := r.get.Get(ctx, t.Track, r.inbox, x.Not...)
+	report, err := r.get.Get(ctx, t.Track, x.Beside, r.inbox, x.Not...)
 	return t, report, err
+}
+
+func (r *remote) Look(ctx context.Context, link string) (upload.Track, error) {
+	l, err := upload.Read(ctx, link, r.known)
+	if err == nil && len(l.Tracks) != 1 {
+		err = errors.New("the upload has no readable details")
+	}
+	if err != nil {
+		return upload.Track{}, err
+	}
+	return l.Tracks[0], nil
 }
 
 func (r *remote) Rename(ctx context.Context, file string, t upload.Track) error {

@@ -27,12 +27,13 @@ func file(path, title string) library.File {
 
 // site is a playlist elsewhere. asked counts the downloads.
 type site struct {
-	songs []upload.Track
-	down  error
-	fail  map[string]error
-	asked []string
-	inbox string
-	reads int
+	songs  []upload.Track
+	down   error
+	fail   map[string]error
+	asked  []string
+	looked []string
+	inbox  string
+	reads  int
 }
 
 func (s *site) Read(context.Context, string) (string, string, []upload.Track, error) {
@@ -48,6 +49,11 @@ func (s *site) Get(_ context.Context, x *Song) (upload.Track, fetch.Report, erro
 	}
 	path := filepath.Join(s.inbox, t.Title+".opus")
 	return t, fetch.Report{Path: path}, os.WriteFile(path, nil, 0o644)
+}
+
+func (s *site) Look(_ context.Context, link string) (upload.Track, error) {
+	s.looked = append(s.looked, link[strings.LastIndex(link, "/")+1:])
+	return upload.Track{Track: spotify.Track{Artists: []string{"Band"}}}, nil
 }
 
 func (s *site) Rename(context.Context, string, upload.Track) error { return nil }
@@ -69,7 +75,7 @@ func newLab(t *testing.T, songs ...upload.Track) *lab {
 // run syncs once and says which songs were asked for.
 func (l *lab) run(t *testing.T, want error) (string, Counts) {
 	t.Helper()
-	l.site.asked = nil
+	l.site.asked, l.site.looked = nil, nil
 	c, err := l.Run(context.Background(), []Source{{Link: "https://example.com/list"}})
 	if !errors.Is(err, want) {
 		t.Fatalf("run: %v, want %v", err, want)

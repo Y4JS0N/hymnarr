@@ -101,7 +101,7 @@ func Prepare(s Song) Prepared {
 	for _, a := range s.Artists {
 		p.artists = append(p.artists, foldName(a))
 		p.pieces = append(p.pieces, pieces(a)...)
-		p.makes = append(p.makes, kinds(strings.Join(channels.FindAllString(a, -1), " "))...)
+		p.makes = append(p.makes, makes(a)...)
 	}
 	p.makes = all(p.makes, nil)
 	p.title = parse(s.Title, p.artists)
@@ -174,8 +174,16 @@ func (want *Prepared) score(have *Prepared) float64 {
 var everywhere = regexp.MustCompile(`^(intro|outro|interlude|intermission|skit|prelude|prolog(ue)?|epilog(ue)?|untitled|freestyle)$`)
 
 // channels are the versions that whole channels make, often under the plain
-// name of the song.
-var channels = regexp.MustCompile(`(?i)\b(karaoke|instrumental|nightcore)s?\b`)
+// name of the song. "Adele Tribute Band" is not Adele.
+var channels = regexp.MustCompile(`(?i)\b(karaoke|instrumental|nightcore|tribute|cover|8d|sped[\s-]*up|speed[\s-]*up|slowed)s?\b`)
+
+// makes are the kinds of version an artist's name speaks of.
+func makes(artist string) (out []string) {
+	for _, m := range channels.FindAllStringSubmatch(artist, -1) {
+		out = append(out, noteKinds(m[1])...)
+	}
+	return out
+}
 
 // all are the kinds of both, sorted and each once.
 func all(a, b []string) []string {
@@ -306,6 +314,18 @@ func (want Prepared) Near(have Prepared) float64 {
 func (want Prepared) Sibling(have Prepared) bool {
 	artist, _ := artistScore(&want, &have)
 	return want.title.name == have.title.name && !slices.Equal(want.title.versions, have.title.versions) && artist >= 0.9
+}
+
+// SameVersion says whether have may be the wanted song under another name: it
+// is by the same artist, and neither the version nor a number such as that in
+// "Part 2" speaks against it. Alike is how much the names have in common.
+func (want Prepared) SameVersion(have Prepared) (alike float64, ok bool) {
+	w := want.title
+	h, _ := want.reading(&have, 0)
+	artist, _ := artistScore(&want, &have)
+	ok = artist >= 0.9 && w.number == h.number && slices.Equal(want.makes, have.makes) &&
+		slices.Equal(w.versions, h.versions) && !otherNote(w, h, 0)
+	return ratio(w.name, h.name), ok
 }
 
 // Best returns the position of the library song that fits best, or -1 when

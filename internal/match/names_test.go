@@ -166,3 +166,25 @@ func TestVersionInTitleAndChannel(t *testing.T) {
 		}
 	}
 }
+
+// Acts named after the artist do not say in each title that it is a cover.
+func TestActsNamedAfterTheArtist(t *testing.T) {
+	want := Song{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}
+	for _, act := range []string{"Marla Tribute Band", "Piano Tribute to Marla", "Marla Cover Band", "Marla Covers", "Sped Up Marla", "Marla 8D", "Karaokes Marla", "Marla Slowed"} {
+		have := Song{Title: "Closer", Artists: []string{act}, Seconds: 200}
+		if s := Score(want, have); s >= Accept {
+			t.Errorf("%s counts as Marla: %.2f", act, s)
+		}
+		if s := Score(have, have); s < Accept {
+			t.Errorf("%s is not itself: %.2f", act, s)
+		}
+	}
+	for _, c := range [][2]Song{
+		{{Title: "Closer (Sped Up)", Artists: []string{"Marla"}, Seconds: 160}, {Title: "Closer (Sped Up)", Artists: []string{"Marla", "Sped Up Songs"}, Seconds: 160}},
+		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla - Tribute (Official Video)", Artists: []string{"MarlaVEVO"}, Seconds: 201}},
+	} {
+		if s := Score(c[0], c[1]); s < Accept {
+			t.Errorf("%v and %v: %.2f", c[0], c[1], s)
+		}
+	}
+}
