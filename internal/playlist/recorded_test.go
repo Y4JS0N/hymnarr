@@ -53,7 +53,7 @@ func TestARecordingIsFoundAgainAfterAMove(t *testing.T) {
 		}
 	}
 	l.Library = library.New(nil) // now someone removed it
-	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 || *n != 2 {
+	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 || *n != 3 {
 		t.Errorf("asked for %q: %+v, %d questions", asked, c, *n)
 	}
 }
@@ -128,6 +128,27 @@ func TestAnotherFileMayBeTheRecording(t *testing.T) {
 	}
 }
 
+// MusicBrainz makes one recording of two, and then the file is replaced.
+func TestAMergedRecordingIsStillKnown(t *testing.T) {
+	for _, f := range []library.File{{Recording: "two"}, {ISRC: "AABBB2600002"}} {
+		x := song("a", "Uno")
+		x.ISRC = "AABBB2600001"
+		l := newLab(t, x)
+		old := file("Band/Eins.mp3", "Eins")
+		old.Recording = "one"
+		l.Library = library.New([]library.File{old})
+		codes := []string{"AABBB2600001", "AABBB2600002"}
+		l.brainz(brainz.Recording{ID: "one", Codes: codes}, nil)
+		l.run(t, nil)
+		l.brainz(brainz.Recording{ID: "two", Codes: codes}, nil)
+		f.Path, f.Title, f.Artists, f.Seconds = "Band/Eins.flac", "Eins", old.Artists, old.Seconds
+		l.Library = library.New([]library.File{f})
+		if asked, c := l.run(t, nil); asked != "" || c.Here != 1 {
+			t.Errorf("%+v: asked for %q, %+v", f, asked, c)
+		}
+	}
+}
+
 // While MusicBrainz is away a replaced file is not known, but later it is.
 func TestAReplacedFileIsKnownLater(t *testing.T) {
 	x := song("a", "Uno")
@@ -159,6 +180,11 @@ func TestAThrownOutRecordingStaysAway(t *testing.T) {
 	l.brainz(brainz.Recording{ID: "rec"}, nil)
 	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 {
 		t.Fatalf("fetched %q, %+v", asked, c)
+	}
+	again := l.State.Lists[0].Songs[0] // "Retry" does not mean that it is wanted back
+	again.State, again.Soon = NoMatch, true
+	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 {
+		t.Fatalf("tried again: fetched %q, %+v", asked, c)
 	}
 	l.State.Lists[0].Songs[0].Want = true // but a person can have it back
 	if asked, _ := l.run(t, nil); asked != "a" {

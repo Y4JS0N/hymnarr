@@ -129,6 +129,13 @@ func (s *Syncer) look(x *Song) {
 		if path, ok = s.Library.Find(*want); !ok {
 			// The file may have moved since MusicBrainz told which one it is.
 			path, ok = s.byRecording(s.Library, x, want)
+			if !ok && x.State == Here && x.Known != nil {
+				// The file is gone, or MusicBrainz made two recordings one since.
+				if r, err := s.ask(x, *want); err == nil && r.ID != "" {
+					s.know(x, want, r)
+					path, ok = s.byRecording(s.Library, x, want)
+				}
+			}
 			if !ok {
 				path, ok = s.onAlbum(x)
 			}
@@ -204,20 +211,26 @@ func (s *Syncer) recorded(x *Song) bool {
 		return false
 	}
 	x.Recording = r.ID // for the tags of the download
-	own := match.Prepare(*want)
-	x.Known = &Known{Recording: r, Sure: []string{own.Code(r.Codes)}}
+	s.know(x, want, r)
 	if path, ok := s.byRecording(s.Library, x, want); ok {
 		s.Say("the library has %s as %s", x.name(), path)
 		s.here(x, path)
 		return true
 	}
-	if s.Removed != nil && !x.asked() {
+	if s.Removed != nil && !x.Want {
 		if _, ok := s.byRecording(s.Removed, x, want); ok {
 			x.State, x.Path = Gone, ""
 			return true
 		}
 	}
 	return false
+}
+
+// know keeps what MusicBrainz said about the song's own code.
+func (s *Syncer) know(x *Song, want *match.Song, r brainz.Recording) {
+	own := match.Prepare(*want)
+	r.Codes = slices.Clone(r.Codes)
+	x.Known = &Known{Recording: r, Sure: []string{own.Code(r.Codes)}}
 }
 
 // byRecording finds the file of a song that MusicBrainz knows. A code may belong
