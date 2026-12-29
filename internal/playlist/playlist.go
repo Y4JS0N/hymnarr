@@ -17,8 +17,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Y4JS0N/hymnarr/internal/brainz"
 	"github.com/Y4JS0N/hymnarr/internal/fetch"
 	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/shelf"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
 	"github.com/Y4JS0N/hymnarr/internal/upload"
@@ -52,8 +54,16 @@ type Song struct {
 	Left  bool            `json:"left,omitempty"` // no longer on the playlist
 	// Artist is who an upload is by, if that was looked up without downloading it.
 	Artist string `json:"artist,omitempty"`
+	// Known is what MusicBrainz said about it, to find its file again after a move.
+	Known *Known `json:"known,omitempty"`
 	// Beside are the other known songs of its album, for Remote.Get.
 	Beside []spotify.Track `json:"-"`
+}
+
+// Known is a recording with the codes that are surely its own alone.
+type Known struct {
+	brainz.Recording
+	Sure []string `json:"sure,omitempty"`
 }
 
 // List is a source and all songs it ever held, in the source's order.
@@ -130,7 +140,11 @@ type Syncer struct {
 	// Album lists all songs of the album a song is on, or none. It may be nil.
 	Album func(t spotify.Track) []spotify.Track
 
+	// Recording asks MusicBrainz which recording a song is. It may be nil.
+	Recording func(want match.Song) (brainz.Recording, error)
+
 	past past
+	away bool // MusicBrainz was given up, which is said once
 }
 
 // Counts sums up a run.
@@ -343,6 +357,14 @@ func (l *List) merge(songs []upload.Track, part bool) {
 // looks up.
 func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop error) error {
 	s.recall()
+	s.away = false
+	// A dead list of an old version never learns the albums, but others may know them.
+	albums := map[string]string{}
+	for _, l := range s.State.Lists {
+		for _, x := range l.Songs {
+			albums[x.ID] = cmp.Or(albums[x.ID], x.AlbumID)
+		}
+	}
 	done := map[string]*Song{} // the same song on two playlists is one song
 	unfiled, tries := 0, 0
 	bad := map[string]int{}                      // failures in a row by site
@@ -403,11 +425,11 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			continue
 		}
 		c.Songs++
+		x.AlbumID = cmp.Or(x.AlbumID, albums[x.ID])
 		if first := done[x.ID]; first != nil {
-			left, album := x.Left, x.AlbumID
+			left := x.Left
 			*x = *first
-			// The first list may be a dead one that never learns the album.
-			x.Left, x.AlbumID = left, cmp.Or(x.AlbumID, album)
+			x.Left = left
 			c.count(x)
 			continue
 		}
@@ -431,6 +453,10 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			continue
 		}
 		if !due(x, e.list) {
+			c.count(x)
+			continue
+		}
+		if s.recorded(x) {
 			c.count(x)
 			continue
 		}

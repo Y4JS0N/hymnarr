@@ -13,9 +13,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Y4JS0N/hymnarr/internal/brainz"
 	"github.com/Y4JS0N/hymnarr/internal/fetch"
 	"github.com/Y4JS0N/hymnarr/internal/genre"
 	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
 	"github.com/Y4JS0N/hymnarr/internal/shelf"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
@@ -33,6 +35,7 @@ type options struct {
 	music, inbox, state, out, up string
 	limit                        int
 	dry, takeOver, filing, fresh bool
+	noBrainz                     bool
 
 	lock    *os.File        // held as long as the helper runs
 	spotify *spotify.Client // kept, as it remembers what it read
@@ -52,6 +55,7 @@ func (o *options) flags(name string) *flag.FlagSet {
 	set.Var(&o.removed, "removed", "folder of songs someone threw out; those are never fetched again, even once it is emptied; may be repeated")
 	set.BoolVar(&o.fresh, "new-library", false, "the library may be empty; without this an empty one counts as a disk that is not there")
 	set.IntVar(&o.limit, "limit", 0, "the most downloads in one run; 0 means no limit")
+	set.BoolVar(&o.noBrainz, "no-musicbrainz", false, "do not ask MusicBrainz whether the library has a missing song under another name")
 	set.BoolVar(&o.dry, "dry", false, "download nothing, only say what would happen")
 	return set
 }
@@ -144,6 +148,10 @@ func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Art
 		// Without the list the song counts as not found, as with any unknown name.
 		all, _ := o.spotify.Album(ctx, t)
 		return all
+	}
+	if !o.noBrainz {
+		mb := &brainz.Client{HTTP: g.HTTP}
+		s.Recording = func(want match.Song) (brainz.Recording, error) { return mb.Of(ctx, want) }
 	}
 	deezer := &genre.Deezer{HTTP: g.HTTP}
 	g.Genres = func(ctx context.Context, t spotify.Track) []string {

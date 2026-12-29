@@ -217,6 +217,7 @@ func TestActsNamedAfterTheArtist(t *testing.T) {
 		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla Tribute - Official Video", Artists: []string{"Marla"}, Seconds: 200}},
 		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla \"Tribute\" - Official Video", Artists: []string{"MarlaVEVO"}, Seconds: 200}},
 		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla Tribute - Official Video", Artists: []string{"Red Lion"}, Seconds: 200}},
+		{{Title: "Tribute", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Marla Tribute (HD) - Official Video", Artists: []string{"Red Lion"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"Marla String Quartet"}, Seconds: 200}, {Title: "Marla String Quartet Tribute to Paul - Closer", Artists: []string{"Marla String Quartet"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"Marla", "Paul Tribute Band"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}},
 		{{Title: "Closer", Artists: []string{"Marla"}, Seconds: 200}, {Title: "Closer", Artists: []string{"Marla", "Paul Tribute Band"}, Seconds: 200}},

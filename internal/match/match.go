@@ -113,7 +113,7 @@ func Prepare(s Song) Prepared {
 		p.raw = p.title.full // a guest must not be all that is compared
 	}
 	if at := dash.FindStringIndex(s.Title); at != nil {
-		for _, part := range dash.Split(s.Title, -1) {
+		for _, part := range dash.Split(quiet(s.Title), -1) {
 			if k := append(kindsIn(copies, part), kindsIn(channels, part)...); k != nil {
 				a, _ := newAct(part, k)
 				p.titled = append(p.titled, a)
@@ -130,6 +130,18 @@ func Prepare(s Song) Prepared {
 	}
 	p.names, p.line, p.called = read(s.Artists...), read(s.Title), read(p.title.called)
 	return p
+}
+
+var bracket = regexp.MustCompile(`[(\[][^()\[\]]*[)\]]`)
+
+// quiet takes out brackets that say nothing about the song, such as "(HD)".
+func quiet(title string) string {
+	return bracket.ReplaceAllStringFunc(title, func(b string) string {
+		if IsNoise(b[1 : len(b)-1]) {
+			return " "
+		}
+		return b
+	})
 }
 
 // Score says how sure it is that have is the wanted song, from 0 to 1.
@@ -313,6 +325,19 @@ func codes(s string) (out []string) {
 		}
 	}
 	return out
+}
+
+// Versions are the kinds of version the title names, such as "live".
+func (p *Prepared) Versions() []string { return p.title.versions }
+
+// Code is the first ISRC of the song that is among these, or empty.
+func (p *Prepared) Code(among []string) string {
+	for _, c := range p.codes {
+		if slices.Contains(among, c) {
+			return c
+		}
+	}
+	return ""
 }
 
 // sameCode says whether the ISRC settles it. Some remixers give the code of

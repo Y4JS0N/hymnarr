@@ -43,6 +43,8 @@ type Track struct {
 	Seconds     float64  `json:"seconds"`
 	ISRC        string   `json:"isrc"`
 	Cover       string   `json:"cover"`
+	// Recording is the id MusicBrainz gave it, if it was asked. Spotify does not know it.
+	Recording string `json:"recording,omitempty"`
 }
 
 // List is what a link stands for.

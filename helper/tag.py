@@ -27,6 +27,7 @@ tags = names if names_only else {
     "TRACKNUMBER": track["number"],
     "DISCNUMBER": track["disc"],
     "ISRC": track["isrc"],
+    "MUSICBRAINZ_TRACKID": track.get("recording"),
     "GENRE": job["genres"],
     "LYRICS": job["lyrics"],
     # Opus volume tags are 1/256 dB steps from -23 LUFS

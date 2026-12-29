@@ -62,20 +62,20 @@ func TestTagger(t *testing.T) {
 	g := &Getter{}
 	g.Tagger, _ = filepath.Abs("../../helper/tag.py")
 	song := one
-	song.Title = "Ünö"
+	song.Title, song.Recording = "Ünö", "rec-1"
 	job := map[string]any{"genres": nil, "file": at, "cover": at + ".jpg", "lyrics": strings.Repeat("la ", 100_000), "gain": 1, "source": "x", "track": song}
 	if err := g.tag(context.Background(), job); err != nil { // the cover is not there
 		t.Fatal(err)
 	}
 	title := func() string {
-		b, _ := exec.Command("python3", "-c", "import sys; from mutagen.oggopus import OggOpus; s = OggOpus(sys.argv[1]); print(ascii(s['title'][0]), len(s['lyrics'][0]))", at).Output()
+		b, _ := exec.Command("python3", "-c", "import sys; from mutagen.oggopus import OggOpus; s = OggOpus(sys.argv[1]); print(ascii(s['title'][0]), len(s['lyrics'][0]), s['musicbrainz_trackid'][0])", at).Output()
 		return strings.TrimSpace(string(b))
 	}
-	if got := title(); got != `'\xdcn\xf6' 300000` {
+	if got := title(); got != `'\xdcn\xf6' 300000 rec-1` {
 		t.Errorf("got %s", got)
 	}
 	song.Title = "Two"
-	if err := g.Rename(context.Background(), at, song); err != nil || title() != "'Two' 300000" {
+	if err := g.Rename(context.Background(), at, song); err != nil || title() != "'Two' 300000 rec-1" {
 		t.Errorf("%s %v", title(), err)
 	}
 }

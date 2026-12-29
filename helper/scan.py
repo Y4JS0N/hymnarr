@@ -16,7 +16,9 @@ NAMES = {
     "artist": ("artist", "\xa9ART", "TPE1", "Author"),
     "artists": ("artists", "TXXX:ARTISTS", "TXXX:Artists", "----:com.apple.iTunes:ARTISTS"),
     "genres": ("genre", "\xa9gen", "TCON", "WM/Genre"),
-    "isrc": ("isrc", "TSRC", "----:com.apple.iTunes:ISRC", "WM/ISRC"),
+    "isrc": ("isrc", "TSRC", "----:com.apple.iTunes:ISRC", "WM/ISRC", "TXXX:ISRC"),
+    "recording": ("musicbrainz_trackid", "UFID:http://musicbrainz.org",
+                  "----:com.apple.iTunes:MusicBrainz Track Id", "MusicBrainz/Track Id"),
     "album": ("album", "\xa9alb", "TALB", "WM/AlbumTitle"),
     "album_artist": ("albumartist", "album artist", "aART", "TPE2", "WM/AlbumArtist"),
     "number": ("tracknumber", "trkn", "TRCK", "WM/TrackNumber"),
@@ -35,7 +37,7 @@ def values(tags, names):
             continue
         if found is None:
             continue
-        found = getattr(found, "text", None) or getattr(found, "url", found)
+        found = getattr(found, "text", None) or getattr(found, "url", None) or getattr(found, "data", found)
         found = found if isinstance(found, (list, tuple)) else [found]
         found = [v.decode("utf-8", "replace") if isinstance(v, bytes) else str(v) for v in found]
         if any(v.strip() for v in found):
@@ -67,7 +69,7 @@ def read(line):
         out["artists"] = first("artists") or first("artist")
         out["genres"] = first("genres")
         out["isrc"] = next(iter(first("isrc")), "")
-        for key in "album", "album_artist":
+        for key in "album", "album_artist", "recording":
             out[key] = next(iter(first(key)), "")
         for key in "number", "disc":
             # "3", "3/12" or (3, 12)
