@@ -369,7 +369,7 @@ func TestOnAlbumOfAnotherEdition(t *testing.T) {
 	if at, ok := New(files).OnAlbum("Rivers", "Band", 1, place("Swan Lake", 3, 210), lists, agrees); ok {
 		t.Errorf("%q counts as Swan Lake", at)
 	}
-	for i := range files { // all are cut to whole seconds
+	for i := range files { // all are off by about as much
 		files[i].Seconds -= 0.8
 	}
 	files[2].Title = "Schwanensee"

@@ -137,10 +137,13 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 	// Two editions may have different songs in one place. A name with nothing in
 	// common, as in another alphabet, needs most of the album to agree and a length
 	// that fits as well as those of the others do. In one edition they are off by
-	// some hundredths of a second, or all are cut to whole ones. Two codes that
-	// differ speak against any name.
+	// some hundredths of a second. Of lengths in whole seconds each is off by chance.
+	// Two codes that differ speak against any name.
+	if apart += 0.25; apart > 1 || !slices.ContainsFunc(have, func(h Prepared) bool { return h.Seconds != math.Trunc(h.Seconds) }) {
+		apart = 1
+	}
 	codes := len(w.codes) > 0 && len(have[i].codes) > 0
-	if !ok || codes || alike < 0.5 && (against > 0 || agree*2 < len(have) || math.Abs(want.Seconds-have[i].Seconds) > min(1, apart+0.25)) {
+	if !ok || codes || alike < 0.5 && (against > 0 || agree*2 < len(have) || math.Abs(want.Seconds-have[i].Seconds) > apart) {
 		return -1, false
 	}
 	return i, false // "Falling" and "Calling" may be two songs of one album

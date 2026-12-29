@@ -34,11 +34,11 @@ func TestLanguages(t *testing.T) {
 	still := map[string][]string{
 		"Spanish": {
 			"Video Oficial", "Videoclip Oficial", "Audio Oficial", "Vídeo Musical", "Lyric Video Oficial", "Video con Letra", "Oficial Video HD",
-			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum", "Versión del Disco", "Versión Deluxe", "Versión Super Deluxe", "Versión Limpia", "Versión Full", "Versión Lyrics", "Versión Explicit", "Versión Single Remasterizada", "Versión del Álbum Remasterizada", "Versión Video Oficial", "Versión Lyric Video", "De la Película \"En Vivo\"",
+			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum", "Versión del Disco", "Versión Deluxe", "Versión Super Deluxe", "Versión Limpia", "Versión Limpia 2019", "Version Clean Remastered", "Versión Full", "Versión Lyrics", "Versión Explicit", "Versión Single Remasterizada", "Versión del Álbum Remasterizada", "Versión Video Oficial", "Versión Lyric Video", "De la Película \"En Vivo\"",
 			"De la Película \"Rivera\"", "Banda Sonora Original",
 		},
 		"Portuguese": {
-			"Clipe Oficial", "Vídeo Oficial", "Videoclipe Oficial", "Áudio Oficial", "Remasterizada", "Edição de Luxo", "Faixa Bônus", "Versão do Álbum", "Versão Deluxe", "Versão Limpa", "Versão Remaster",
+			"Clipe Oficial", "Vídeo Oficial", "Videoclipe Oficial", "Áudio Oficial", "Remasterizada", "Edição de Luxo", "Faixa Bônus", "Versão do Álbum", "Versão Deluxe", "Versão Limpa", "Versão Limpa HD", "Versão Remaster",
 			"Do Filme Rivera", "Trilha Sonora",
 		},
 		"French": {

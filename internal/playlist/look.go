@@ -155,7 +155,7 @@ func (s *Syncer) look(x *Song) {
 		}
 	case twin != nil && twin.State == Got: // one download will do for both
 		x.State, x.Path = Got, twin.Path
-	case twin != nil || s.State.Fetched[x.ID] || s.removed(x.ID, want):
+	case twin != nil || x.State == Gone || s.State.Fetched[x.ID] || s.removed(x.ID, want):
 		x.gone()
 	}
 }

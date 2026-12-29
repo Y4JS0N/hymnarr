@@ -307,4 +307,16 @@ func TestAThrownOutSongIsNotWaitedFor(t *testing.T) {
 	if _, c := old.run(t, nil); c.Gone != 1 || old.State.Waits() {
 		t.Errorf("an old mark: %+v, %+v", c, x)
 	}
+	// Only MusicBrainz knows that this one was thrown out.
+	known := newLab(t, song("a", "Uno"))
+	f := file("trash/Eins.mp3", "Eins")
+	f.Recording = "rec"
+	known.Removed = library.New([]library.File{f})
+	known.brainz(brainz.Recording{ID: "rec"}, nil)
+	known.run(t, nil)
+	x = known.State.Lists[0].Songs[0]
+	x.Soon = true
+	if asked, c := known.run(t, nil); asked != "" || c.Gone != 1 || known.State.Waits() {
+		t.Errorf("known by its recording: asked for %q, %+v, %+v", asked, c, x)
+	}
 }
