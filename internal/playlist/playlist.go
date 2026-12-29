@@ -404,9 +404,10 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		}
 		c.Songs++
 		if first := done[x.ID]; first != nil {
-			left := x.Left
+			left, album := x.Left, x.AlbumID
 			*x = *first
-			x.Left = left
+			// The first list may be a dead one that never learns the album.
+			x.Left, x.AlbumID = left, cmp.Or(x.AlbumID, album)
 			c.count(x)
 			continue
 		}

@@ -267,7 +267,7 @@ func TestReaderAlbum(t *testing.T) {
 func TestOnAlbum(t *testing.T) {
 	names := []string{"Morning", "Candle", "Schwanensee", "Thunder", "Velvet"}
 	place := func(title string, n int, code string) match.Placed {
-		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: 200 + float64(n), ISRC: code}, Place: n}
+		return match.Placed{Song: match.Song{Title: title, Artists: []string{"Band"}, Seconds: 200 + float64(10*n), ISRC: code}, Place: n}
 	}
 	beside := []match.Placed{place("Morning", 1, ""), place("Candle", 2, ""), place("Thunder", 4, ""), place("Velvet", 5, "")}
 	whole := func() []match.Placed { return beside }
@@ -300,7 +300,7 @@ func TestOnAlbum(t *testing.T) {
 	} {
 		var files []File
 		for i, n := range names {
-			files = append(files, File{Path: "Band/Rivers/" + n + ".flac", Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: 201 + float64(i)})
+			files = append(files, File{Path: "Band/Rivers/" + n + ".flac", Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: 210 + float64(10*i)})
 		}
 		if c.change != nil {
 			files = c.change(files)
@@ -407,6 +407,15 @@ func TestOnAlbumOfTranslatedTitles(t *testing.T) {
 		others := slices.Delete(slices.Clone(songs), i, i+1)
 		if at, ok := New(files).OnAlbum("Rivers", "Band", 1, songs[i], others, func() []match.Placed { return others }); !ok || at != want {
 			t.Errorf("%s is %q", songs[i].Title, at)
+		}
+	}
+	// The two may have changed places, which only their lengths can tell.
+	files[2].Title, files[5].Title = files[5].Title, files[2].Title
+	songs[2].Seconds, songs[5].Seconds, files[2].Seconds, files[5].Seconds = 220, 221, 221, 220
+	for _, i := range []int{2, 5} {
+		others := slices.Delete(slices.Clone(songs), i, i+1)
+		if at, ok := New(files).OnAlbum("Rivers", "Band", 1, songs[i], others, func() []match.Placed { return others }); ok {
+			t.Errorf("%s is %q after the change", songs[i].Title, at)
 		}
 	}
 }

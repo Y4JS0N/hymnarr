@@ -38,10 +38,19 @@ func InPlace(want Placed, beside []Placed, have []Prepared, places []int, whole 
 	}
 	i, _ = inPlace(want, disc, have, places, true)
 	// Files without disc numbers may be of any disc.
-	if i >= 0 && slices.ContainsFunc(others, func(p Placed) bool { w := Prepare(p.Song); return w.score(&have[i]) >= Accept }) {
+	if i >= 0 && slices.ContainsFunc(others, func(p Placed) bool {
+		w := Prepare(p.Song)
+		return w.score(&have[i]) >= Accept || like(p, have[i]) && !slices.ContainsFunc(have, func(h Prepared) bool { return w.score(&h) >= Accept })
+	}) {
 		return -1
 	}
 	return i
+}
+
+// like says whether the length allows that have is the song p. One that is not
+// known allows it.
+func like(p Placed, have Prepared) bool {
+	return p.Seconds <= 0 || have.Seconds <= 0 || math.Abs(p.Seconds-have.Seconds) <= 3
 }
 
 // inPlace also says whether it is the name that fits. With full set, beside
@@ -105,6 +114,12 @@ func inPlace(want Placed, beside []Placed, have []Prepared, places []int, full b
 	i = slices.Index(places, want.Place+shift)
 	if i < 0 || len(slices.Compact(once)) < len(places) || taken[i] || want.Seconds <= 0 || math.Abs(want.Seconds-have[i].Seconds) > 2 {
 		return -1, false
+	}
+	// Another song that was not found by name may have changed places with this one.
+	for k, b := range beside {
+		if at[k] < 0 && like(b, have[i]) {
+			return -1, false
+		}
 	}
 	alike, ok := w.SameVersion(have[i])
 	for j := range have {

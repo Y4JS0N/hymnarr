@@ -776,3 +776,41 @@ func TestAListWithoutAlbumIDsIsReadAgain(t *testing.T) {
 		}
 	}
 }
+
+type halfDead struct {
+	artist
+	artists int
+}
+
+func (h *halfDead) Read(ctx context.Context, link string) (string, string, []upload.Track, error) {
+	if strings.HasSuffix(link, "/dead") {
+		return "", "", nil, errors.New("gone")
+	}
+	h.artists++
+	return h.artist.Read(ctx, link)
+}
+
+// A dead playlist of 0.1.8 must not take the album id away from another list.
+func TestADeadListTakesNoAlbumID(t *testing.T) {
+	x := song("a", "One")
+	x.Album = "Rivers"
+	l := newLab(t, x)
+	l.site.fail["a"] = fetch.ErrNoMatch
+	dead, live := Source{Link: "https://example.com/dead"}, Source{Link: "https://example.com/artist"}
+	l.State.Lists = []*List{
+		{Source: dead, Kind: "playlist", Songs: []*Song{{Track: x, State: NoMatch, Next: l.now.Add(24 * time.Hour)}}},
+		{Source: live, Kind: "artist", Read: l.now.Add(-time.Hour), Songs: []*Song{{Track: x, State: NoMatch, Next: l.now.Add(24 * time.Hour)}}},
+	}
+	l.site.songs[0].AlbumID = "id"
+	remote := &halfDead{artist: artist{l.site}}
+	l.Remote = remote
+	for range 4 {
+		if _, err := l.Run(context.Background(), []Source{dead, live}); err != nil {
+			t.Fatal(err)
+		}
+		l.now = l.now.Add(12 * time.Hour)
+	}
+	if id := l.State.Lists[1].Songs[0].AlbumID; remote.artists != 1 || id != "id" {
+		t.Errorf("read %d times, album %q", remote.artists, id)
+	}
+}
