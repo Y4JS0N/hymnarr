@@ -27,8 +27,8 @@ var ErrAway = errors.New("MusicBrainz does not answer, so it is left out of this
 
 // Recording is one recording as MusicBrainz knows it.
 type Recording struct {
-	ID    string
-	Codes []string // its ISRCs
+	ID    string   `json:"id"`
+	Codes []string `json:"codes,omitempty"` // its ISRCs
 }
 
 // Client asks at most once a second, as MusicBrainz wants it. It is made for one

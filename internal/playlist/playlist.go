@@ -54,6 +54,8 @@ type Song struct {
 	Left  bool            `json:"left,omitempty"` // no longer on the playlist
 	// Artist is who an upload is by, if that was looked up without downloading it.
 	Artist string `json:"artist,omitempty"`
+	// Known is what MusicBrainz said about it, to find its file again after a move.
+	Known *brainz.Recording `json:"known,omitempty"`
 	// Beside are the other known songs of its album, for Remote.Get.
 	Beside []spotify.Track `json:"-"`
 }
@@ -135,9 +137,8 @@ type Syncer struct {
 	// Recording asks MusicBrainz which recording a song is. It may be nil.
 	Recording func(want match.Song) (brainz.Recording, error)
 
-	past       past
-	recordings map[string]brainz.Recording // answers of this run by song
-	away       bool                        // MusicBrainz was given up, which is said once
+	past past
+	away bool // MusicBrainz was given up, which is said once
 }
 
 // Counts sums up a run.
@@ -350,7 +351,7 @@ func (l *List) merge(songs []upload.Track, part bool) {
 // looks up.
 func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop error) error {
 	s.recall()
-	s.recordings, s.away = map[string]brainz.Recording{}, false
+	s.away = false
 	// A dead list of an old version never learns the albums, but others may know them.
 	albums := map[string]string{}
 	for _, l := range s.State.Lists {

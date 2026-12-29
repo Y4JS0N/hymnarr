@@ -125,13 +125,12 @@ func (s *Syncer) look(x *Song) {
 	path, ok := s.Library.Upload(x.ID)
 	if !ok && want != nil {
 		if path, ok = s.Library.Find(*want); !ok {
-			// On an older edition another song may stand there. If the file says
-			// which recording it is, that settles it.
-			if path, ok = s.onAlbum(x); ok {
-				if id := s.Library.Recording(path); id != "" {
-					r := s.recording(x, want)
-					ok = r.ID == "" || r.ID == id
-				}
+			// The file may have moved since MusicBrainz told which one it is.
+			if r := x.Known; r != nil {
+				path, ok = s.Library.Recorded(*want, r.ID, r.Codes)
+			}
+			if !ok {
+				path, ok = s.onAlbum(x)
 			}
 		}
 	}
@@ -197,14 +196,18 @@ func placed(t spotify.Track) match.Placed {
 // song counts as missing, as MusicBrainz knows far from all songs.
 func (s *Syncer) recorded(x *Song) bool {
 	want := x.names()
-	if x.Pick != "" || want == nil {
+	if s.Recording == nil || x.Link != "" || x.Pick != "" || want == nil {
 		return false
 	}
-	r := s.recording(x, want)
+	r, err := s.Recording(*want)
+	if err != nil && !errors.Is(err, context.Canceled) && !s.away {
+		s.away = errors.Is(err, brainz.ErrAway)
+		s.Say("%s: %v", x.name(), err)
+	}
 	if r.ID == "" {
 		return false
 	}
-	x.Recording = r.ID // for the tags of the download
+	x.Known, x.Recording = &r, r.ID // the second is for the tags of the download
 	if path, ok := s.Library.Recorded(*want, r.ID, r.Codes); ok {
 		s.Say("the library has %s as %s", x.name(), path)
 		s.here(x, path)
@@ -217,23 +220,6 @@ func (s *Syncer) recorded(x *Song) bool {
 		}
 	}
 	return false
-}
-
-// recording asks MusicBrainz about a song, once in a run.
-func (s *Syncer) recording(x *Song, want *match.Song) brainz.Recording {
-	if s.Recording == nil || x.Link != "" {
-		return brainz.Recording{}
-	}
-	if r, ok := s.recordings[x.ID]; ok {
-		return r
-	}
-	r, err := s.Recording(*want)
-	if err != nil && !errors.Is(err, context.Canceled) && !s.away {
-		s.away = errors.Is(err, brainz.ErrAway)
-		s.Say("%s: %v", x.name(), err)
-	}
-	s.recordings[x.ID] = r
-	return r
 }
 
 // here notes where in the library the song is.

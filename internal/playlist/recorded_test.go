@@ -34,6 +34,29 @@ func TestARecordingUnderAnotherNameIsNotFetched(t *testing.T) {
 	}
 }
 
+// Lidarr renames files and replaces them by better ones, which only have a code.
+func TestARecordingIsFoundAgainAfterAMove(t *testing.T) {
+	l := newLab(t, song("b", "Uno"))
+	at := func(path, id, code string) {
+		f := file(path, "Eins")
+		f.Recording, f.ISRC = id, code
+		l.Library = library.New([]library.File{f})
+	}
+	at("Band/Eins.mp3", "rec", "")
+	n := l.brainz(brainz.Recording{ID: "rec", Codes: []string{"AABBB2600001"}}, nil)
+	l.run(t, nil)
+	for _, f := range [][3]string{{"Band/Album/01 Eins.mp3", "rec", ""}, {"Band/Album/01 Eins.flac", "", "AABBB2600001"}} {
+		at(f[0], f[1], f[2])
+		if _, c := l.run(t, nil); c.Here != 1 || l.State.Lists[0].Songs[0].Path != f[0] {
+			t.Errorf("%s: %+v %+v", f[0], c, l.State.Lists[0].Songs[0])
+		}
+	}
+	l.Library = library.New(nil) // now someone removed it
+	if asked, c := l.run(t, nil); asked != "" || c.Gone != 1 || *n != 1 {
+		t.Errorf("asked for %q: %+v, %d questions", asked, c, *n)
+	}
+}
+
 func TestAThrownOutRecordingStaysAway(t *testing.T) {
 	l := newLab(t, song("a", "Uno"))
 	old := file("trash/Eins.mp3", "Eins")
