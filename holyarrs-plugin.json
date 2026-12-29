@@ -10,7 +10,7 @@
     "Choose the folder both share on this plugin's page.",
     "Open Hymnarr and paste a link."
   ],
-  "whats_new": "Songs in your library under another title are found by their place on the album, tribute acts named only in the title no longer pass, and sites that refuse a VPN say so. The first sync reads all tags again and takes longer. Update the helper container too.",
+  "whats_new": "Songs in your library under another title are found by their place on the album, tribute acts named only in the title no longer pass, and a site that refuses Hymnarr is named as such. The first sync reads all tags again and takes longer. Update the helper container too.",
   "category": "Downloads",
   "developers": ["Y4JS0N"],
   "licence": "AGPL-3.0",
