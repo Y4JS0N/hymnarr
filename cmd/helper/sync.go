@@ -72,6 +72,9 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 			say("not a link this can read: %s", line)
 		}
 	}
+	if o.up == ".." && o.out != "" && filepath.Clean(o.out) == filepath.Clean(o.music) {
+		o.up = "." // the files lie in the library itself, so nothing is above them
+	}
 	var err error
 	if o.lock, err = alone(o.state); err != nil {
 		return nil, nil, err
@@ -88,7 +91,9 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 		}
 		maps.Copy(st.Fetched, playlist.Archive(string(b)))
 	}
-	s := &playlist.Syncer{State: st, Now: time.Now, Dry: o.dry, Limit: o.limit, Inbox: o.inbox, TakeOver: o.takeOver, Say: say,
+	s := &playlist.Syncer{State: st, Dry: o.dry, Limit: o.limit, Inbox: o.inbox, TakeOver: o.takeOver, Say: say,
+		// Without the part of the time that stands still while the computer sleeps.
+		Now:  func() time.Time { return time.Now().Round(0) },
 		Save: func() error { return library.Save(memory, st) }}
 	if o.filing {
 		s.Shelf = &shelf.Shelf{Root: o.music, Inbox: o.inbox}

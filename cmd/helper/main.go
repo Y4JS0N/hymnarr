@@ -1,5 +1,5 @@
-// The helper runs beside HolyArrs and does what a plugin may not: run yt-dlp
-// and ffmpeg.
+// The helper runs beside HolyArrs and does the work for the plugin's page, with
+// yt-dlp and ffmpeg.
 package main
 
 import (

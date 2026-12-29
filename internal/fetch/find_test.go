@@ -56,3 +56,20 @@ func TestFind(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+func TestFindTakesTheRightLength(t *testing.T) {
+	want := match.Song{Title: "Sonnentanz", Artists: []string{"Mariah Vale"}, Seconds: 200}
+	song := func(id string, sec float64) ytmusic.Result {
+		return ytmusic.Result{ID: id, Title: want.Title, Artists: want.Artists, Seconds: sec}
+	}
+	for _, results := range [][]ytmusic.Result{
+		{song("unknown", 0), song("long", 210), song("right", 201), song("short", 192)},
+		{song("right", 201), song("long", 210), song("unknown", 0)},
+		{song("right", 200), song("later", 200)},
+	} {
+		got, err := Find(context.Background(), fake{ytmusic.Songs: results}, want)
+		if err != nil || got.ID != "right" {
+			t.Errorf("%+v %v", got, err)
+		}
+	}
+}

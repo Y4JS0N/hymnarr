@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
@@ -36,6 +38,9 @@ func TestPut(t *testing.T) {
 		{"album without a year", "Band/Album/01 A.mp3", spotify.Track{Title: "Song", Artists: []string{"Band"}, Album: "Album", Date: "2020", Number: 2}, "Band/Album/02 Song.opus"},
 		{"album a year off", "Band/Album (2019)/01 A.mp3", spotify.Track{Title: "Song", Artists: []string{"Band"}, Album: "Album", Date: "2020", Number: 2}, "Band/Album (2019)/02 Song.opus"},
 		{"another album of the same name", "Band/Band (1994)/01 A.mp3", spotify.Track{Title: "Song", Artists: []string{"Band"}, Album: "Band", Date: "2020", Number: 2}, "Band/Band (2020)/02 Song.opus"},
+		{"a bin of the same name", "#recycle/Singles/A.mp3", spotify.Track{Title: "Song", Artists: []string{"Recycle"}}, "Recycle/Singles/Song.opus"},
+		{"the name of a bin", "", spotify.Track{Title: "Song", Artists: []string{"#Recycle"}, Album: "@eaDir"}, "_#Recycle/_@eaDir/Song.opus"},
+		{"signs of an artist", "", spotify.Track{Title: "Song", Artists: []string{"$NOT"}, Album: "#1"}, "$NOT/#1/Song.opus"},
 		{"name taken", "Band/Singles/Song.opus", spotify.Track{Title: "Song", Artists: []string{"Band"}}, "Band/Singles/Song (2).opus"},
 		{"signs in names", "", spotify.Track{Title: "What? A/B", Artists: []string{"../AC/DC"}, Album: "..", Date: "2020", Number: 1}, "_._AC_DC/_ (2020)/01 What_ A_B.opus"},
 		{"long names", "", spotify.Track{Title: long, Artists: []string{long}, Album: long, Date: "2020"}, strings.Repeat("ü", 90) + "/" + strings.Repeat("ü", 80) + " (2020)/" + strings.Repeat("ü", 80) + ".opus"},
@@ -132,5 +137,175 @@ func TestMove(t *testing.T) {
 				t.Errorf("on disk %v, known %v", on, lib.Present())
 			}
 		})
+	}
+}
+
+func locked(t *testing.T, dir string) (unlock func()) {
+	t.Helper()
+	if os.Getuid() == 0 {
+		t.Skip("root may write everywhere")
+	}
+	unlock = func() { os.Chmod(dir, 0o755) }
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(unlock)
+	return unlock
+}
+
+// A song that is in its place is filed, even if the download cannot be removed.
+func TestPutFromALockedInbox(t *testing.T) {
+	s := &Shelf{Root: t.TempDir(), Inbox: t.TempDir()}
+	write(t, filepath.Join(s.Inbox, "x.opus"), "new")
+	locked(t, s.Inbox)
+	lib := library.New(nil)
+	got, err := s.Put("x.opus", upload.Track{Track: spotify.Track{Title: "Song", Artists: []string{"Band"}}}, lib)
+	if err != nil || !lib.Has(got) {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+// A link or file that is in the way must not hide the folder there is.
+func TestPutBesideALink(t *testing.T) {
+	for _, to := range []string{"nowhere", "a file", "BAND"} {
+		s := &Shelf{Root: t.TempDir(), Inbox: t.TempDir()}
+		write(t, filepath.Join(s.Root, "a file"), "")
+		if err := errors.Join(os.Mkdir(filepath.Join(s.Root, "BAND"), 0o755), os.Symlink(to, filepath.Join(s.Root, "Band"))); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(s.Inbox, "x.opus"), "new")
+		got, err := s.Put("x.opus", upload.Track{Track: spotify.Track{Title: "Song", Artists: []string{"Band"}}}, library.New(nil))
+		if err != nil || got != "BAND/Singles/Song.opus" {
+			t.Errorf("%s: %q %v", to, got, err)
+		}
+	}
+}
+
+// Other programs list hidden songs too, so half a song must not look like one.
+func TestHalfASongHasNoEnding(t *testing.T) {
+	dir, inbox := t.TempDir(), t.TempDir()
+	from := filepath.Join(inbox, "x.opus")
+	if err := syscall.Mkfifo(from, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() { _, _, err := move(from, dir, "Song", ".opus", ""); done <- err }()
+	in, err := os.OpenFile(from, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for range 200 { // until the copy is under way
+		if names, _ = filepath.Glob(filepath.Join(dir, "*")); len(names) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	in.Close()
+	<-done
+	if len(names) != 1 || filepath.Ext(names[0]) == ".opus" {
+		t.Errorf("%q", names)
+	}
+}
+
+// A song that cannot leave its folder must not be there twice after each try.
+func TestMoveFromALockedFolder(t *testing.T) {
+	s := &Shelf{Root: t.TempDir(), Inbox: t.TempDir()}
+	write(t, filepath.Join(s.Root, "Old", "Singles", "One.opus"), "old")
+	write(t, filepath.Join(s.Root, "Other.opus"), "")
+	lib := library.New([]library.File{{Path: "Old/Singles/One.opus", Title: "One", Upload: "id"}, {Path: "Other.opus"}})
+	unlock := locked(t, filepath.Join(s.Root, "Old", "Singles"))
+	to := upload.Track{Link: "x", Track: spotify.Track{ID: "id", Title: "One", Artists: []string{"Band"}}}
+	nothing := func(string) error { return nil }
+	if _, err := s.Move("Old/Singles/One.opus", to, lib, nothing); err == nil {
+		t.Fatal("it moved")
+	}
+	if on, _ := filepath.Glob(filepath.Join(s.Root, "*", "*", "*")); len(on) != 1 || len(lib.Present()) != 2 || !lib.Has("Old/Singles/One.opus") {
+		t.Fatalf("on disk %q, known %+v", on, lib.Present())
+	}
+	if at, _ := lib.Upload("id"); at != "Old/Singles/One.opus" {
+		t.Errorf("the upload is at %q", at)
+	}
+	unlock()
+	// Gone by itself, the copy is the only one left and must stay.
+	got, err := s.Move("Old/Singles/One.opus", to, lib, func(string) error { return os.Remove(filepath.Join(s.Root, "Old", "Singles", "One.opus")) })
+	if at, _ := lib.Upload("id"); at != got {
+		t.Errorf("the upload is at %q", at)
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.Root, got)); err != nil || got != "Band/Singles/One.opus" || string(b) != "old" {
+		t.Fatalf("%q %v holds %q", got, err, b)
+	}
+}
+
+// Scans follow no links, so a song filed through one would be lost to them.
+func TestNothingLeavesTheLibrary(t *testing.T) {
+	for _, c := range []struct{ at, album string }{{"Band", ""}, {"Band", "Album"}, {"Band/Singles", ""}, {"Band/Album", "Album"}} {
+		for _, there := range []bool{true, false} {
+			real, other := t.TempDir(), t.TempDir()
+			s := &Shelf{Root: filepath.Join(t.TempDir(), "library"), Inbox: t.TempDir()}
+			write(t, filepath.Join(real, "Old", "Singles", "One.opus"), "old")
+			write(t, filepath.Join(s.Inbox, "x.opus"), "new")
+			at := filepath.Join(real, c.at)
+			to := other
+			if !there {
+				to = filepath.Join(other, "gone")
+			}
+			if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.Symlink(to, at), os.Symlink(real, s.Root)); err != nil {
+				t.Fatal(err)
+			}
+			lib := library.New([]library.File{{Path: "Old/Singles/One.opus", Title: "One"}})
+			song := upload.Track{Track: spotify.Track{Title: "Song", Artists: []string{"Band"}, Album: c.album}}
+			if got, err := s.Put("x.opus", song, lib); !errors.Is(err, ErrLink) {
+				t.Errorf("%+v: filed at %q: %v", c, got, err)
+			}
+			if got, err := s.Move("Old/Singles/One.opus", song, lib, func(string) error { return nil }); !errors.Is(err, ErrLink) {
+				t.Errorf("%+v: moved to %q: %v", c, got, err)
+			}
+			for _, f := range []string{filepath.Join(s.Inbox, "x.opus"), filepath.Join(real, "Old", "Singles", "One.opus")} {
+				if _, err := os.Stat(f); err != nil {
+					t.Error(err)
+				}
+			}
+			if left, _ := os.ReadDir(other); len(left) > 0 || len(lib.Present()) != 1 {
+				t.Errorf("%+v: %v is outside, known %+v", c, left, lib.Present())
+			}
+			// The root itself may be a link.
+			song.Artists = []string{"Other"}
+			if got, err := s.Put("x.opus", song, lib); err != nil {
+				t.Errorf("%q %v", got, err)
+			}
+		}
+	}
+}
+
+// A link to a file is refused with the same words.
+func TestArtistIsALinkToAFile(t *testing.T) {
+	s := &Shelf{Root: t.TempDir(), Inbox: t.TempDir()}
+	write(t, filepath.Join(s.Root, "Old", "One.opus"), "old")
+	write(t, filepath.Join(s.Inbox, "x.opus"), "new")
+	if err := os.Symlink(filepath.Join(s.Root, "Old", "One.opus"), filepath.Join(s.Root, "Band")); err != nil {
+		t.Fatal(err)
+	}
+	song := upload.Track{Track: spotify.Track{Title: "Song", Artists: []string{"Band"}, Album: "Album"}}
+	if _, err := s.Put("x.opus", song, library.New([]library.File{{Path: "Old/One.opus", Title: "One"}})); !errors.Is(err, ErrLink) {
+		t.Error(err)
+	}
+}
+
+// A folder that has become a link since the scan holds songs of others.
+func TestMoveTakesNothingFromOutside(t *testing.T) {
+	s := &Shelf{Root: t.TempDir(), Inbox: t.TempDir()}
+	other := t.TempDir()
+	write(t, filepath.Join(other, "Singles", "One.opus"), "theirs")
+	if err := os.Symlink(other, filepath.Join(s.Root, "Old")); err != nil {
+		t.Fatal(err)
+	}
+	lib := library.New([]library.File{{Path: "Old/Singles/One.opus", Title: "One"}})
+	to := upload.Track{Track: spotify.Track{Title: "One", Artists: []string{"Band"}}}
+	if got, err := s.Move("Old/Singles/One.opus", to, lib, func(string) error { return nil }); !errors.Is(err, ErrLink) {
+		t.Errorf("moved to %q: %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(other, "Singles", "One.opus")); err != nil {
+		t.Error(err)
 	}
 }

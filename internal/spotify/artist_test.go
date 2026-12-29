@@ -139,7 +139,7 @@ func TestPartOfAnArtistIsAnError(t *testing.T) {
 		{"an album cannot be read", shop{code: map[string]int{"/albums/s/tracks": 404}}},
 		{"an album says nothing", shop{answer: map[string]string{"/albums/s/tracks?limit=50&offset=0": `{}`}}},
 		{"songs are missing", shop{answer: map[string]string{"/tracks?ids=o1,n1,n2,s1,s2,s3": `{"tracks":[` + fullSong("o1") + `]}`}}},
-		{"one song cannot be read", shop{code: map[string]int{"/tracks": 403, "/tracks/s2": 404}}},
+		{"one song cannot be read", shop{code: map[string]int{"/tracks": 403, "/tracks/s2": 400}}},
 	} {
 		if l, err := c.shop.client(t).Read(context.Background(), band); err == nil || len(l.Tracks) != 0 {
 			t.Errorf("%s: %q %v", c.name, ids(l), err)
@@ -217,5 +217,57 @@ func TestOnce(t *testing.T) {
 		if got := len(once([]Track{c.a, c.b})) == 1; got != c.same {
 			t.Errorf("%s: same is %v", c.name, got)
 		}
+	}
+}
+
+// An album can hold a song that is not for sale and has no page of its own.
+func TestArtistWithASongNobodyKnows(t *testing.T) {
+	s := shop{code: map[string]int{"/tracks": 403, "/tracks/s2": 404}}
+	if l, err := s.client(t).Read(context.Background(), band); err != nil || ids(l) != "o1 n1 s2" {
+		t.Errorf("%q %v", ids(l), err)
+	}
+}
+
+func TestATokenThatEndsEarly(t *testing.T) {
+	given := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/token":
+			given++
+			fmt.Fprintf(w, `{"access_token":"t%d","expires_in":3600}`, given)
+		case r.Header.Get("Authorization") != "Bearer t2":
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			fmt.Fprint(w, `{"id":"0123456789ab","name":"One"}`)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{ID: "a", Secret: "b", HTTP: srv.Client(), API: srv.URL, Auth: srv.URL + "/token"}
+	if l, err := c.Read(context.Background(), "https://open.spotify.com/track/0123456789ab"); err != nil || l.Name != "One" || given != 2 {
+		t.Errorf("%+v %v after %d tokens", l, err, given)
+	}
+}
+
+func TestATokenThatEndsBetweenTwoTries(t *testing.T) {
+	given, asked := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			given++
+			fmt.Fprintf(w, `{"access_token":"t%d","expires_in":3600}`, given)
+			return
+		}
+		switch asked++; {
+		case asked == 1:
+			w.WriteHeader(http.StatusBadGateway)
+		case r.Header.Get("Authorization") == "Bearer t1":
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			fmt.Fprint(w, `{"id":"0123456789ab","name":"One"}`)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{ID: "a", Secret: "b", HTTP: srv.Client(), API: srv.URL, Auth: srv.URL + "/token"}
+	if l, err := c.Read(context.Background(), "https://open.spotify.com/track/0123456789ab"); err != nil || l.Name != "One" || given != 2 {
+		t.Errorf("%+v %v after %d tokens", l, err, given)
 	}
 }

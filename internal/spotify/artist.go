@@ -121,11 +121,11 @@ func (c *Client) complete(ctx context.Context, songs []track) error {
 // learn asks for the ISRCs of songs.
 func (c *Client) learn(ctx context.Context, ids []string) error {
 	single := false
+	var code status
 	for part := range slices.Chunk(ids, batch) {
 		if !single {
 			err := c.several(ctx, part)
 			// Spotify took this request away from newer apps, which must ask song by song.
-			var code status
 			if single = errors.As(err, &code) && (code == http.StatusForbidden || code == http.StatusNotFound || code == http.StatusGone); !single {
 				if err != nil {
 					return err
@@ -135,7 +135,11 @@ func (c *Client) learn(ctx context.Context, ids []string) error {
 		}
 		for _, id := range part {
 			var t track
-			if err := c.get(ctx, "/tracks/"+id, &t); err != nil {
+			err := c.get(ctx, "/tracks/"+id, &t)
+			if errors.As(err, &code) && code == http.StatusNotFound {
+				err = nil // on the album, but not for sale; as null in several
+			}
+			if err != nil {
 				return err
 			}
 			c.keep(id, t.External.ISRC)

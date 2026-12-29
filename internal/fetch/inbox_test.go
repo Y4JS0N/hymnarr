@@ -110,7 +110,7 @@ func TestCleanRemovesOnlyWhatIsOurs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{".get-1/song.webm.part", ".get-1/cover.jpg.raw", ".get-2/lock", ".get-3/holiday.jpg", "mine/song.opus", "Band - One.opus"} {
+	for _, f := range []string{".get-1/song.webm.part", ".get-1/cover.jpg.raw", ".get-2/lock", ".move-1/song.opus", ".get-3/holiday.jpg", "mine/song.opus", "Band - One.opus"} {
 		at := filepath.Join(dir, f)
 		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
 			t.Fatal(err)

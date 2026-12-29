@@ -35,51 +35,84 @@ const Aside = "already here"
 // folder it was mounted on.
 var ErrAway = errors.New("the library is not there, so its disk is probably gone")
 
+// ErrLink means a folder of the library is only a link. Scans do not follow it,
+// so a song filed there would look removed, and what it leads to is not ours.
+var ErrLink = errors.New("is a link, and Hymnarr does not follow links in the library; put a real folder there")
+
+// noLink refuses a path in the library that leads through a link. The library
+// folder itself may be one.
+func (s *Shelf) noLink(at string) error {
+	full := s.Root
+	for _, name := range strings.Split(at, "/") {
+		full = filepath.Join(full, name)
+		info, err := os.Lstat(full)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s %w", full, ErrLink)
+		}
+	}
+	return nil
+}
+
 // Put moves name from the inbox to its place in the library and tells lib.
 func (s *Shelf) Put(name string, t upload.Track, lib *library.Library) (string, error) {
-	to, _, err := s.put(name, t, lib, "")
-	return to, err
+	f, _, err := s.put(name, t, lib, "")
+	if err != nil {
+		return "", err
+	}
+	lib.Add(f)
+	return f.Path, nil
 }
 
 // put is Put for a song that may be in the library already, at own. If that
-// is where it belongs it takes that file's place, and stayed is true.
-func (s *Shelf) put(name string, t upload.Track, lib *library.Library, own string) (to string, stayed bool, err error) {
+// is where it belongs it takes that file's place, and stayed is true. lib is
+// for the caller to tell.
+func (s *Shelf) put(name string, t upload.Track, lib *library.Library, own string) (f library.File, stayed bool, err error) {
 	if !s.There(lib) {
-		return "", false, ErrAway
+		return f, false, ErrAway
 	}
 	artist, err := existing(s.Root, artistFolder(t), sameName)
 	if err != nil {
-		return "", false, err
+		return f, false, err
+	}
+	if err := s.noLink(artist); err != nil {
+		return f, false, err
 	}
 	album := "Singles"
 	if t.Album != "" {
 		if album, err = existing(filepath.Join(s.Root, artist), albumFolder(t), sameAlbum); err != nil {
-			return "", false, err
+			return f, false, err
 		}
+	}
+	if err := s.noLink(path.Join(artist, album)); err != nil {
+		return f, false, err
 	}
 	dir := filepath.Join(s.Root, artist, album)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", false, err
+		return f, false, err
 	}
 	from := filepath.Join(s.Inbox, name)
 	file, stayed, err := move(from, dir, songName(t), filepath.Ext(name), filepath.Join(s.Root, filepath.FromSlash(own)))
 	if err != nil {
-		return "", false, err
+		return f, false, err
 	}
-	if stayed {
-		lib.Remove(own)
-	}
-	f := library.File{Path: path.Join(artist, album, file), Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}
+	f = library.File{Path: path.Join(artist, album, file), Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}
 	if t.Link != "" {
 		f.Upload = t.ID
 	}
-	lib.Add(f)
-	return f.Path, stayed, nil
+	return f, stayed, nil
 }
 
 // Move gives a song in the library new names and the place that goes with
 // them. rename changes the tags of a copy, so a failure leaves the song as it was.
 func (s *Shelf) Move(at string, t upload.Track, lib *library.Library, rename func(file string) error) (string, error) {
+	if err := s.noLink(at); err != nil {
+		return "", err
+	}
 	old := filepath.Join(s.Root, filepath.FromSlash(at))
 	work, err := os.MkdirTemp(s.Inbox, ".move-")
 	if err != nil {
@@ -93,19 +126,30 @@ func (s *Shelf) Move(at string, t upload.Track, lib *library.Library, rename fun
 	if err := rename(filepath.Join(work, name)); err != nil {
 		return "", err
 	}
-	to, stayed, err := (&Shelf{Root: s.Root, Inbox: work}).put(name, t, lib, at)
-	if err != nil || stayed {
-		return to, err
+	f, stayed, err := (&Shelf{Root: s.Root, Inbox: work}).put(name, t, lib, at)
+	if err != nil {
+		return "", err
 	}
-	if err := os.Remove(old); err != nil {
-		return "", fmt.Errorf("the song is in both places: %w", err)
+	if stayed {
+		lib.Remove(at)
+		lib.Add(f)
+		return f.Path, nil
+	}
+	if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// The song stays as it was. Only the copy made above goes.
+		if undo := os.Remove(filepath.Join(s.Root, filepath.FromSlash(f.Path))); undo != nil {
+			lib.Add(f)
+			return "", fmt.Errorf("the song is in both places: %w", errors.Join(err, undo))
+		}
+		return "", fmt.Errorf("the song cannot be moved: %w", err)
 	}
 	lib.Remove(at)
+	lib.Add(f)
 	// Folders that still hold something refuse to go, which is just right.
 	if os.Remove(filepath.Dir(old)) == nil {
 		os.Remove(filepath.Dir(filepath.Dir(old)))
 	}
-	return to, nil
+	return f.Path, nil
 }
 
 func duplicate(from, to string) error {
@@ -145,7 +189,15 @@ func artistFolder(t upload.Track) string {
 	if name == "" && len(t.Artists) > 0 {
 		name = t.Artists[0]
 	}
-	return fetch.FileName(name)
+	return free(fetch.FileName(name))
+}
+
+// free changes a name that belongs to the system, as scans skip such folders.
+func free(name string) string {
+	if library.System(name) {
+		return "_" + name
+	}
+	return name
 }
 
 var year = regexp.MustCompile(`^\d{4}`)
@@ -155,7 +207,7 @@ func albumFolder(t upload.Track) string {
 		// The year goes last, so a long name must be cut before it is added.
 		return fetch.FileName(short(t.Album)) + " (" + t.Date[:4] + ")"
 	}
-	return fetch.FileName(t.Album)
+	return free(fetch.FileName(t.Album))
 }
 
 func songName(t upload.Track) string {
@@ -189,7 +241,7 @@ func existing(dir, want string, same func(a, b string) bool) (string, error) {
 	found := ""
 	for _, e := range entries {
 		switch {
-		case !e.IsDir() || strings.HasPrefix(e.Name(), ".") || !utf8.ValidString(e.Name()): // scans skip those too
+		case !e.IsDir(), strings.HasPrefix(e.Name(), "."), library.System(e.Name()), !utf8.ValidString(e.Name()): // scans skip those too
 		case e.Name() == want:
 			return want, nil
 		case found == "" && same(e.Name(), want), strings.EqualFold(e.Name(), want):
@@ -228,7 +280,8 @@ func split(folder string) (string, int) {
 
 // move copies a file into dir and removes the original once the copy is safe,
 // since the inbox is often on another disk. The copy gets a hidden name until
-// it is whole, so players never see half a song. stayed says that it took the
+// it is whole, without the ending of a song, as HolyArrs lists hidden songs
+// too. So nobody sees half a song. stayed says that it took the
 // place of the file own, see claim.
 func move(from, dir, name, ext, own string) (file string, stayed bool, err error) {
 	in, err := os.Open(from)
@@ -240,7 +293,7 @@ func move(from, dir, name, ext, own string) (file string, stayed bool, err error
 	if err != nil {
 		return "", false, err
 	}
-	out, err := os.CreateTemp(dir, ".new-*"+ext)
+	out, err := os.CreateTemp(dir, ".new-*")
 	if err != nil {
 		return "", false, err
 	}
@@ -249,7 +302,7 @@ func move(from, dir, name, ext, own string) (file string, stayed bool, err error
 	if err == nil && n != info.Size() {
 		err = io.ErrUnexpectedEOF
 	}
-	if err := errors.Join(err, out.Chmod(0o644), out.Sync(), out.Close()); err != nil {
+	if err := errors.Join(err, library.Settle(out, 0o644)); err != nil {
 		return "", false, fmt.Errorf("copy: %w", err)
 	}
 	file, stayed, err = claim(dir, name, ext, own)
@@ -262,7 +315,10 @@ func move(from, dir, name, ext, own string) (file string, stayed bool, err error
 		}
 		return "", false, err
 	}
-	return file, stayed, os.Remove(from)
+	// The song is in its place. Were a failure here one of the whole move, the
+	// next run would file the song a second time.
+	_ = os.Remove(from)
+	return file, stayed, nil
 }
 
 // claim creates an empty file under the first free name. Creating it is the

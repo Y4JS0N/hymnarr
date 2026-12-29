@@ -3,6 +3,7 @@
 // script tags; each answer calls one of the functions in `page`.
 const $ = (id) => document.getElementById(id);
 const STEP = 100; // rows shown at once
+const PATIENCE = 20e3; // HolyArrs answers in 10 seconds, also when the plugin does not
 const HELPER_QUIET = 2 * 60e3, HELPER_BUSY = 30 * 60e3; // reading a large library takes a while
 
 let status = null, trouble = '', tab = 'decide', query = '', turn = 0, tabChosen = false;
@@ -26,9 +27,10 @@ function el(tag, props = {}, ...children) {
 function load(address) {
   return new Promise((ok) => {
     const s = document.createElement('script');
-    const end = (worked) => { s.remove(); ok(worked); };
-    s.onload = () => end(true);
-    s.onerror = () => end(false);
+    const end = () => { clearTimeout(late); s.remove(); ok(); };
+    // Over a connection that broke, as when a laptop slept, no word comes at all.
+    const late = setTimeout(end, PATIENCE);
+    s.onload = s.onerror = end;
     s.src = address;
     document.head.append(s);
   });
@@ -84,8 +86,9 @@ async function send(ask, then = {}) {
   if (!then.at) toast(W.sending);
   draw();
   await load(`note/${encode(JSON.stringify({ id, ...ask }))}.js`);
-  // Without the plugin's word another page came in its place, such as a login.
-  if (waiting.has(id) && !waiting.get(id).left) finish(id, W.lost);
+  // Without the plugin's word another page came in its place, such as a login,
+  // or this page's address has ended.
+  if (waiting.has(id) && !waiting.get(id).left) finish(id, W.silent);
 }
 
 function finish(id, error) {
@@ -175,6 +178,7 @@ function head() {
     else if (s.refused) alarm = W.refused;
     else if ((s.talk || 0) < s.ours) alarm = W.oldHelper;
     else if (s.talk > s.ours) alarm = W.oldPlugin;
+    else if (s.skipped?.length) alarm = W.skipped(s.skipped.slice(0, 3).join('; ') + (s.skipped.length > 3 ? '; …' : ''));
     else if (!s.spotify) alarm = W.noSpotify;
     if (s.proxy && !s.running) text += ` ${W.proxy}`;
   }

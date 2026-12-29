@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/Y4JS0N/hymnarr/internal/desk"
 	"github.com/Y4JS0N/hymnarr/internal/library"
@@ -238,5 +240,193 @@ func TestBrokenRunsComeLessOften(t *testing.T) {
 	v.Save = func() error { return nil }
 	if v.run(context.Background()); v.broken != 0 || time.Until(v.status.Next) < 23*time.Hour {
 		t.Errorf("%d broken, next in %v", v.broken, time.Until(v.status.Next))
+	}
+}
+
+func TestNotesAreAnswered(t *testing.T) {
+	v, _ := started(t)
+	v.status.Answers = map[string]string{}
+	if err := desk.Leave(v.desk, "aaaaaaaa", playlist.Ask{Do: desk.Sync}); err != nil {
+		t.Fatal(err)
+	}
+	at := filepath.Join(v.desk, "notes")
+	if err := os.Chmod(at, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(at, 0o755)
+	if os.Getuid() == 0 {
+		t.Skip("root may remove everything")
+	}
+	if !v.notes(context.Background()) || v.force || v.status.Answers["aaaaaaaa"] != desk.ErrStuck.Error() {
+		t.Errorf("a note that stays: %q, force %v", v.status.Answers, v.force)
+	}
+	if v.notes(context.Background()) {
+		t.Error("it was answered again")
+	}
+}
+
+func TestRenamedAlthoughAListCannotBeWritten(t *testing.T) {
+	v, _ := started(t)
+	v.status.Answers = map[string]string{}
+	v.out = filepath.Join(t.TempDir(), "gone", "lists")
+	v.State.Lists[0].Title, v.State.Lists[0].Kind = "Gym", "playlist"
+	v.State.Lists[0].Songs = []*playlist.Song{{Track: upload.Track{Track: spotify.Track{ID: "a", Title: "Mix", Artists: []string{"Uploader"}}}}}
+	if err := desk.Leave(v.desk, "aaaaaaaa", playlist.Ask{Do: playlist.Rename, Song: "a", Title: "One", Artists: []string{"Band"}}); err != nil {
+		t.Fatal(err)
+	}
+	v.notes(context.Background())
+	if a, ok := v.status.Answers["aaaaaaaa"]; !ok || a != "" || v.State.Lists[0].Songs[0].Title != "One" {
+		t.Errorf("answered %q", a)
+	}
+	if !strings.HasPrefix(v.status.Error, noList) || v.missed.IsZero() {
+		t.Errorf("the page says %q", v.status.Error)
+	}
+}
+
+func TestReached(t *testing.T) {
+	if soon := time.Now().Add(time.Hour); reached(soon) || !reached(time.Now()) {
+		t.Error("too early or too late")
+	}
+	// The computer slept for two hours, in which one of the clocks stood still.
+	next := time.Now().Add(-time.Hour)
+	(*struct {
+		wall uint64
+		ext  int64
+	})(unsafe.Pointer(&next)).ext += int64(2 * time.Hour)
+	if !time.Now().Before(next) {
+		t.Fatal("the clock did not stand still")
+	}
+	if !reached(next) {
+		t.Error("the run waits for as long as the computer slept")
+	}
+}
+
+func TestNotesThatCannotBeListed(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root may read everything")
+	}
+	defer route.Use("")
+	v, _ := started(t)
+	v.status.Answers = map[string]string{}
+	at := filepath.Join(v.desk, "notes")
+	if err := errors.Join(desk.SaveSettings(v.desk, v.start), os.Mkdir(at, 0)); err != nil {
+		t.Fatal(err)
+	}
+	says := func() string {
+		t.Helper()
+		v.publish()
+		s, err := desk.Read(v.desk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Error
+	}
+	if !v.notes(context.Background()) || v.notes(context.Background()) || says() != desk.ErrStuck.Error() {
+		t.Errorf("the page says %q", says())
+	}
+	if v.run(context.Background()); says() != desk.ErrStuck.Error() {
+		t.Errorf("after a run the page says %q", says())
+	}
+	if err := os.Chmod(at, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !v.notes(context.Background()) || says() != "" {
+		t.Errorf("once it is mended the page says %q", says())
+	}
+}
+
+func TestPlaylistsInTheLibraryItself(t *testing.T) {
+	for _, c := range []struct{ out, up, want string }{{"/music/", "..", "."}, {"/music/.playlists", "..", ".."}, {"/music", "/songs", "/songs"}, {"", "..", ".."}} {
+		o := options{state: t.TempDir(), music: "/music", out: c.out, up: c.up}
+		if _, _, err := o.syncer(); err != nil || o.up != c.want {
+			t.Errorf("%q: %q %v", c.out, o.up, err)
+		}
+		o.lock.Close()
+	}
+}
+
+// renaming is a helper whose playlist folder is away, and a way to rename its song.
+func renaming(t *testing.T) (v *server, away string, rename func(id string)) {
+	t.Helper()
+	v, _ = started(t)
+	v.status.Answers = map[string]string{}
+	if err := desk.SaveSettings(v.desk, v.start); err != nil {
+		t.Fatal(err)
+	}
+	v.run(context.Background())
+	x := v.State.Lists[0].Songs[0]
+	x.State = playlist.Gone // so that no file has to be moved
+	away = filepath.Join(t.TempDir(), "gone")
+	v.out = filepath.Join(away, "lists")
+	return v, away, func(id string) {
+		t.Helper()
+		if err := desk.Leave(v.desk, id, playlist.Ask{Do: playlist.Rename, Song: x.ID, Title: "One", Artists: []string{"Band"}}); err != nil {
+			t.Fatal(err)
+		}
+		if v.notes(context.Background()); v.status.Answers[id] != "" {
+			t.Fatal(v.status.Answers[id])
+		}
+	}
+}
+
+func TestAListErrorDuringARunGoesAway(t *testing.T) {
+	defer route.Use("")
+	v, away, rename := renaming(t)
+	v.scanned, v.Fresh = time.Now(), 0
+	v.State.Lists[0].Read = time.Time{}
+	once := false
+	v.Between = func(string) bool {
+		if !once {
+			once = true
+			rename("aaaaaaaa")
+			if !strings.HasPrefix(v.status.Error, noList) {
+				t.Errorf("during the run: %q", v.status.Error)
+			}
+			if err := os.Mkdir(away, 0o755); err != nil {
+				t.Error(err)
+			}
+		}
+		return false
+	}
+	if v.run(context.Background()); !once || v.status.Error != "" || !v.missed.IsZero() {
+		t.Errorf("after the run: %q", v.status.Error)
+	}
+}
+
+func TestAListErrorOutlivesARestart(t *testing.T) {
+	defer route.Use("")
+	v, away, rename := renaming(t)
+	left := func() (l last) {
+		t.Helper()
+		b, err := os.ReadFile(v.lastFile())
+		if err := errors.Join(err, json.Unmarshal(b, &l)); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	rename("aaaaaaaa")
+	if l := left(); l.Missed.IsZero() || !strings.HasPrefix(l.Error, noList) || !l.Next.Equal(v.status.Next) {
+		t.Errorf("after the failure: %+v", l)
+	}
+	if err := os.Mkdir(away, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rename("bbbbbbbb")
+	if l := left(); !l.Missed.IsZero() || l.Error != "" {
+		t.Errorf("once it is written: %+v", l)
+	}
+	// Settings that cannot be read are looked at anew by the next start.
+	v.bad = errors.New("bad settings")
+	v.status.Error = v.bad.Error()
+	if rename("dddddddd"); left().Error != "" {
+		t.Error("the trouble with the settings outlives a restart")
+	}
+	v.bad, v.status.Error = nil, ""
+	// After a run that broke, the next start still runs at once.
+	v.Save = func() error { return errors.New("disk full") }
+	v.run(context.Background())
+	v.Save = func() error { return nil }
+	if rename("cccccccc"); !left().Next.IsZero() {
+		t.Error("the broken run counts as done")
 	}
 }

@@ -130,7 +130,8 @@ func workFolder(dir string) (work string, done func(), err error) {
 	return work, func() { os.RemoveAll(work); f.Close() }, nil
 }
 
-// Clean removes what killed runs left in dir: their work folders, and notes
+// Clean removes what killed runs left in dir: their work folders, also those
+// in which package shelf copies a song to rename it, and notes
 // whose download has gone to the library since.
 func Clean(dir string) {
 	entries, err := os.ReadDir(dir)
@@ -140,7 +141,7 @@ func Clean(dir string) {
 	for _, e := range entries {
 		at := filepath.Join(dir, e.Name())
 		switch {
-		case e.IsDir() && strings.HasPrefix(e.Name(), ".get-"):
+		case e.IsDir() && (strings.HasPrefix(e.Name(), ".get-") || strings.HasPrefix(e.Name(), ".move-")):
 			if forgotten(at) {
 				os.RemoveAll(at)
 			}

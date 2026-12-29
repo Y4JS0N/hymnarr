@@ -4,6 +4,7 @@
 package playlist
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -194,6 +195,7 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 			continue
 		}
 		title, kind, songs, err := s.Remote.Read(ctx, src.Link)
+		part := errors.Is(err, upload.ErrPart)
 		if err != nil {
 			if ctx.Err() != nil { // stopped from outside, which is not the link's fault
 				return c, ctx.Err()
@@ -203,8 +205,11 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 			refused = refused || errors.Is(err, upload.ErrRefused) && onYouTube(src.Link)
 			s.Say("%s: %v", l.name(), err)
 		} else {
-			l.Error, l.Title, l.Kind, l.Read = "", title, kind, s.Now()
-			l.merge(songs)
+			l.Error, l.Read = "", s.Now()
+		}
+		if err == nil || part {
+			l.Title, l.Kind = title, kind
+			l.merge(songs, part)
 		}
 	}
 	if err := s.Save(); err != nil {
@@ -249,8 +254,9 @@ func (s *Syncer) Join(sources []Source) {
 	}
 }
 
-// merge takes over the source's order. Songs it no longer holds stay, at the end.
-func (l *List) merge(songs []upload.Track) {
+// merge takes over the source's order. Songs it no longer holds stay, at the
+// end. With only a part of the source, nobody knows which those are.
+func (l *List) merge(songs []upload.Track, part bool) {
 	old := map[string]*Song{}
 	for _, x := range l.Songs {
 		old[x.ID] = x
@@ -274,7 +280,7 @@ func (l *List) merge(songs []upload.Track) {
 	}
 	for _, x := range l.Songs {
 		if !seen[x.ID] {
-			x.Left = true
+			x.Left = x.Left || !part
 			out = append(out, x)
 		}
 	}
@@ -287,17 +293,33 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 	s.recall()
 	done := map[string]*Song{} // the same song on two playlists is one song
 	bad, unfiled, tries := 0, 0, 0
+	stuck := map[string]int{}                    // songs by artist that could not be filed
+	shut := map[*List]int{}                      // the same by list, for uploads
 	others := errors.Is(stop, upload.ErrRefused) // only YouTube refuses
 	open := func(x *Song) bool {
 		return stop == nil || others && x.Link != "" && !onYouTube(x.Link) && x.Pick == ""
 	}
-	file := func(x *Song) {
+	// loose says whether the song's folder is not known to be closed. The artist of
+	// an upload may show only once it is loaded, so its list counts as well.
+	loose := func(x *Song, l *List) bool {
+		return stuck[x.folder()] < 2 && (x.Link == "" || x.asked() || shut[l] < inARow)
+	}
+	file := func(x *Song, l *List) {
 		if s.Shelf == nil || s.Dry || unfiled == inARow {
 			return
 		}
 		if s.file(x); x.State != Got {
 			unfiled = 0
-		} else if unfiled++; unfiled == inARow {
+			return
+		}
+		if x.Link != "" {
+			shut[l]++
+		}
+		// One folder nobody can write to must not keep all other artists out.
+		if stuck[x.folder()]++; stuck[x.folder()] > 1 {
+			return
+		}
+		if unfiled++; unfiled == inARow {
 			stop, others = ErrUnfiled, false
 		}
 	}
@@ -305,13 +327,13 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 	// before the clock was set back.
 	late := func(x *Song) bool { return !s.Now().Before(x.Next) || x.Next.Sub(s.Now()) > 8*24*time.Hour }
 	// due brings a song up to date and says whether to download it now.
-	due := func(x *Song) bool {
+	due := func(x *Song, l *List) bool {
 		s.look(x)
 		if x.State == Got { // left over from a run that could not file it
-			file(x)
+			file(x, l)
 		}
 		return (!x.Left || x.asked()) && (x.State == "" || (x.State == Failed || x.State == NoMatch) && late(x)) &&
-			open(x) && !s.Dry && (s.Limit <= 0 || tries < s.Limit)
+			open(x) && !s.Dry && (s.Limit <= 0 || tries < s.Limit) && loose(x, l)
 	}
 	for _, e := range s.songs(sources) {
 		if ctx.Err() != nil {
@@ -329,7 +351,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			c.count(x)
 			continue
 		}
-		now := due(x)
+		now := due(x, e.list)
 		if x.Left && (x.State == "" || x.State == Failed || x.State == NoMatch) && !x.asked() { // another playlist may still want it
 			c.count(x)
 			continue
@@ -339,7 +361,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			c.count(x)
 			continue
 		}
-		if s.between("get " + strings.Join(x.Artists, ", ") + " - " + x.Title) {
+		if s.between("get " + x.name()) {
 			return ErrStopped
 		}
 		// That can take minutes, and a person may have changed their mind.
@@ -348,7 +370,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			c.count(x)
 			continue
 		}
-		if !due(x) {
+		if !due(x, e.list) {
 			c.count(x)
 			continue
 		}
@@ -362,7 +384,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		if err == nil {
 			s.Say("got %s", x.Path)
 			if s.lookAgain(x, asked); x.State == Got {
-				file(x)
+				file(x, e.list)
 			} else {
 				s.Say("not needed: the library has it or had it before")
 			}
@@ -372,10 +394,10 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		case err == nil:
 			bad = 0
 		case x.State == NoMatch:
-			s.Say("no match for %s - %s", strings.Join(x.Artists, ", "), x.Title)
+			s.Say("no match for %s", x.name())
 		default:
 			bad++
-			s.Say("failed %s - %s: %v", strings.Join(x.Artists, ", "), x.Title, err)
+			s.Say("failed %s: %v", x.name(), err)
 		}
 		if saved := s.Save(); saved != nil {
 			return saved
@@ -410,6 +432,18 @@ func (st *State) Waits() bool {
 	return false
 }
 
+// folder tells the artists' folders apart.
+func (x *Song) folder() string {
+	return strings.ToLower(cmp.Or(x.AlbumArtist, strings.Join(x.Artists[:min(len(x.Artists), 1)], "")))
+}
+
+func (x *Song) name() string {
+	if x.Title == "" { // its page was not opened yet
+		return cmp.Or(x.Upload, x.Link)
+	}
+	return strings.Join(x.Artists, ", ") + " - " + x.Title
+}
+
 // asked says whether a person waits for this song.
 func (x *Song) asked() bool { return x.Want || x.Soon || x.Pick != "" }
 
@@ -423,13 +457,16 @@ type entry struct {
 }
 
 // songs are those of all sources, with what a person asked for first, and what
-// is kept of dropped links.
+// is kept of dropped links. Before them come downloads that are not filed yet, so
+// that a closed folder is known before anything more is loaded for it.
 func (s *Syncer) songs(sources []Source) []entry {
-	var first, rest []entry
+	var got, first, rest []entry
 	for _, src := range sources {
 		l := s.list(src)
 		for _, x := range l.Songs {
-			if x.asked() {
+			if x.State == Got {
+				got = append(got, entry{x, l})
+			} else if x.asked() {
 				first = append(first, entry{x, l})
 			} else {
 				rest = append(rest, entry{x, l})
@@ -441,12 +478,14 @@ func (s *Syncer) songs(sources []Source) []entry {
 			continue
 		}
 		for _, x := range l.Songs {
-			if x.kept() {
+			if x.State == Got {
+				got = append(got, entry{x, l})
+			} else if x.kept() {
 				first = append(first, entry{x, l})
 			}
 		}
 	}
-	return append(first, rest...)
+	return slices.Concat(got, first, rest)
 }
 
 func (c *Counts) count(x *Song) {

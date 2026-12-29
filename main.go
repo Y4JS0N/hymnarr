@@ -1,5 +1,6 @@
-// The plugin is the page in HolyArrs. It may not run other programs, so the
-// helper beside HolyArrs does the work; the two share a folder.
+// The plugin is the page in HolyArrs. Of other programs it may only bring FFmpeg
+// and those agreed on first, and downloading needs more, so the helper beside
+// HolyArrs does the work; the two share a folder.
 package main
 
 import (

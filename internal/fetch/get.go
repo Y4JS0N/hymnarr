@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -140,8 +141,15 @@ func source(t upload.Track) Found {
 
 // Rename changes the names in a song's tags and leaves the rest as it is.
 func (g *Getter) Rename(ctx context.Context, file string, t spotify.Track) error {
-	job, _ := json.Marshal(map[string]any{"file": file, "track": t, "names_only": true})
-	_, err := run(ctx, "python3", g.Tagger, string(job))
+	return g.tag(ctx, map[string]any{"file": file, "track": t, "names_only": true})
+}
+
+func (g *Getter) tag(ctx context.Context, job map[string]any) error {
+	b, err := json.Marshal(job)
+	if err != nil {
+		return err
+	}
+	_, err = runWith(ctx, bytes.NewReader(b), "python3", g.Tagger)
 	return err
 }
 
@@ -212,8 +220,7 @@ func (g *Getter) finish(ctx context.Context, r Report, dir, id, link string, des
 	if g.Genres != nil {
 		r.Genres = g.Genres(ctx, t)
 	}
-	job, _ := json.Marshal(map[string]any{"genres": r.Genres, "file": song, "cover": cover, "lyrics": text, "gain": r.Gain, "source": link, "track": t})
-	if _, err := run(ctx, "python3", g.Tagger, string(job)); err != nil {
+	if err := g.tag(ctx, map[string]any{"genres": r.Genres, "file": song, "cover": cover, "lyrics": text, "gain": r.Gain, "source": link, "track": t}); err != nil {
 		return r, fmt.Errorf("tags: %w", err)
 	}
 	n := note{Link: link, Track: full, Report: r}
@@ -270,6 +277,10 @@ func FileName(s string) string {
 }
 
 func run(ctx context.Context, name string, args ...string) (string, error) {
+	return runWith(ctx, nil, name, args...)
+}
+
+func runWith(ctx context.Context, in io.Reader, name string, args ...string) (string, error) {
 	online, most := name == "yt-dlp", child.Offline
 	if online {
 		most = child.Online
@@ -278,7 +289,7 @@ func run(ctx context.Context, name string, args ...string) (string, error) {
 	defer stop()
 	cmd := child.Command(ctx, online, name, args...)
 	var stderr strings.Builder
-	cmd.Stderr = &stderr
+	cmd.Stdin, cmd.Stderr = in, &stderr
 	out, err := cmd.Output()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", fmt.Errorf("%s took too long", name)

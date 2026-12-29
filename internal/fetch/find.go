@@ -4,6 +4,7 @@ package fetch
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 
@@ -26,9 +27,18 @@ type Found struct {
 // close enough to ask a person about, it comes with the error.
 var ErrNoMatch = errors.New("no upload is surely this song")
 
+// off is how many seconds an upload differs, and endless if that is unknown.
+func off(want match.Song, r ytmusic.Result) float64 {
+	if want.Seconds <= 0 || r.Seconds <= 0 {
+		return math.Inf(1)
+	}
+	return math.Abs(want.Seconds - r.Seconds)
+}
+
 // Find looks among releases first and among plain uploads only after that,
 // since a release has the studio sound and the right length. Uploads in not
-// were turned down by a person.
+// were turned down by a person. Of two that fit as well, it takes the one
+// closer in length.
 func Find(ctx context.Context, s Searcher, want match.Song, not ...string) (Found, error) {
 	w := match.Prepare(want)
 	var near Found
@@ -38,7 +48,7 @@ func Find(ctx context.Context, s Searcher, want match.Song, not ...string) (Foun
 				continue
 			}
 			have := match.Prepare(match.Song{Title: r.Title, Artists: r.Artists, Seconds: r.Seconds})
-			if score := w.Score(have); score > best.Score {
+			if score := w.Score(have); score > best.Score || score == best.Score && score > 0 && off(want, r) < off(want, best.Result) {
 				best = Found{r, score}
 			}
 			if score := w.Near(have); score > near.Score {

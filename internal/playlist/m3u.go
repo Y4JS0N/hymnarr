@@ -1,6 +1,7 @@
 package playlist
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -78,6 +79,7 @@ func (s *Syncer) Write(dir, up string) error {
 		return shelf.ErrAway
 	}
 	taken := map[string]bool{}
+	var first error // one file that is out of reach does not stop the others
 	took := func(name string) error {
 		if name = strings.ToLower(name); !s.TakeOver || s.State.Taken[name] {
 			return nil
@@ -111,7 +113,8 @@ func (s *Syncer) Write(dir, up string) error {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
-			return err
+			first = cmp.Or(first, err)
+			continue
 		case string(old) == text:
 			if err := took(name); err != nil {
 				return err
@@ -128,14 +131,15 @@ func (s *Syncer) Write(dir, up string) error {
 			return err
 		}
 		if err := library.Replace(path, []byte(text)); err != nil {
-			return err
+			first = cmp.Or(first, err)
+			continue
 		}
 		if err := took(name); err != nil {
 			return err
 		}
 	}
-	if s.State.Marked {
-		return nil
+	if first != nil || s.State.Marked {
+		return first
 	}
 	// From now on a file without the mark is one whose mark a person took out.
 	s.State.Marked = true

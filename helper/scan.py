@@ -1,5 +1,6 @@
 """Read the tags of the songs named on standard input, one JSON path per line."""
 import json
+import math
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -8,12 +9,14 @@ import mutagen
 
 UPLOAD = re.compile(r"(?:youtu\.be/|[?&]v=)([A-Za-z0-9_-]{11})")
 SPOTIFY = re.compile(r"open\.spotify\.com/(?:intl-\w+/)?track/([A-Za-z0-9]{22})")
+# A damaged file can hold megabytes where a name should be.
+MOST = 1000
 NAMES = {
-    "title": ("title", "\xa9nam", "TIT2"),
-    "artist": ("artist", "\xa9ART", "TPE1"),
+    "title": ("title", "\xa9nam", "TIT2", "Title"),
+    "artist": ("artist", "\xa9ART", "TPE1", "Author"),
     "artists": ("artists", "TXXX:ARTISTS", "TXXX:Artists", "----:com.apple.iTunes:ARTISTS"),
-    "genres": ("genre", "\xa9gen", "TCON"),
-    "isrc": ("isrc", "TSRC", "----:com.apple.iTunes:ISRC"),
+    "genres": ("genre", "\xa9gen", "TCON", "WM/Genre"),
+    "isrc": ("isrc", "TSRC", "----:com.apple.iTunes:ISRC", "WM/ISRC"),
     "source": ("source", "purl", "comment", "woas", "TXXX:purl", "TXXX:comment", "\xa9cmt"),
     # spotDL notes here which song it was asked for
     "spotify": ("woas", "WOAS", "----:spotdl:WOAS"),
@@ -36,10 +39,12 @@ def values(tags, names):
 
 
 def disk(error):
-    """Whether the disk failed, and not the song. mutagen wraps such errors."""
+    """How the disk failed, if it was not the song. mutagen wraps such errors."""
     while error and not isinstance(error, OSError):
         error = error.__cause__ or error.__context__
-    return error is not None
+    if error is None:
+        return ""
+    return "denied" if isinstance(error, PermissionError) else "unread"
 
 
 def read(line):
@@ -50,8 +55,10 @@ def read(line):
         if song is None:
             raise ValueError("not a song")
         tags = song.tags or {}
-        first = lambda key: next(values(tags, NAMES[key]), [])
-        out["seconds"] = song.info.length
+        first = lambda key: [v[:MOST] for v in next(values(tags, NAMES[key]), [])[:100]]
+        # JSON knows no endless songs.
+        length = song.info.length or 0
+        out["seconds"] = length if math.isfinite(length) else 0
         out["title"] = " ".join(first("title"))
         out["artists"] = first("artists") or first("artist")
         out["genres"] = first("genres")
@@ -60,8 +67,8 @@ def read(line):
             ids = (link.search(v) for vs in values(tags, NAMES[names]) for v in vs)
             out[key] = next((m[1] for m in ids if m), "")
     except Exception as error:
-        out["error"] = str(error) or type(error).__name__
-        out["unread"] = disk(error)
+        out["error"] = str(error)[:MOST] or type(error).__name__
+        out["failed"] = disk(error)
     return json.dumps(out)
 
 

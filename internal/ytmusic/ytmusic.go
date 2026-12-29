@@ -42,12 +42,27 @@ const (
 
 func (c *Client) Search(ctx context.Context, query, filter string) ([]Result, error) {
 	var out []Result
+	rows, named, playable := 0, 0, 0
 	err := c.ask(ctx, "search", map[string]any{"query": query, "params": filter}, func(item map[string]any) {
-		if r, ok := read(item); ok {
+		rows++
+		r, ok := read(item)
+		if r.Title != "" {
+			named++
+			if r.ID != "" {
+				playable++
+			}
+		}
+		if ok {
 			r.Video = filter == Videos
 			out = append(out, r)
 		}
 	})
+	// Rows without a single name, or several songs without a single length, mean
+	// that the page has changed, and "no match" would put each song off for a
+	// week. Less than that can be songs that are not for sale.
+	if err == nil && filter == Songs && len(out) == 0 && (rows > 0 && named == 0 || playable > 2) {
+		err = errors.New("YouTube Music has changed its answers, so the helper needs an update")
+	}
 	return out, err
 }
 

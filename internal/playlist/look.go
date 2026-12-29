@@ -1,6 +1,8 @@
 package playlist
 
 import (
+	"errors"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -206,7 +208,13 @@ func (s *Syncer) file(x *Song) {
 	s.Say("filed %s", path)
 }
 
+// waiting says whether a download is in the inbox. While the inbox itself cannot
+// be read it counts as there, or it would pass for one a person removed.
 func (s *Syncer) waiting(path string) bool {
 	_, err := os.Stat(filepath.Join(s.Inbox, path))
-	return err == nil
+	if errors.Is(err, fs.ErrNotExist) {
+		_, away := os.Stat(s.Inbox)
+		return away != nil
+	}
+	return true
 }
