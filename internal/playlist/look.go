@@ -2,6 +2,7 @@ package playlist
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"io/fs"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Y4JS0N/hymnarr/internal/brainz"
 	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
 )
@@ -181,6 +183,37 @@ func (s *Syncer) onAlbum(x *Song) (string, bool) {
 
 func placed(t spotify.Track) match.Placed {
 	return match.Placed{Song: match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}, Place: t.Number}
+}
+
+// recorded is the last look before a download: the library may have the
+// recording under names and a code Spotify does not know. Without an answer the
+// song counts as missing, as MusicBrainz knows far from all songs.
+func (s *Syncer) recorded(ctx context.Context, x *Song) bool {
+	want := x.names()
+	if s.Recording == nil || x.Link != "" || x.Pick != "" || want == nil {
+		return false
+	}
+	r, err := s.Recording(ctx, *want)
+	if err != nil && ctx.Err() == nil && !s.away {
+		s.away = errors.Is(err, brainz.ErrAway)
+		s.Say("%s: %v", x.name(), err)
+	}
+	if r.ID == "" {
+		return false
+	}
+	x.Recording = r.ID // for the tags of the download
+	if path, ok := s.Library.Recorded(*want, r.ID, r.Codes); ok {
+		s.Say("the library has %s as %s", x.name(), path)
+		s.here(x, path)
+		return true
+	}
+	if s.Removed != nil && !x.asked() {
+		if _, ok := s.Removed.Recorded(*want, r.ID, r.Codes); ok {
+			x.State, x.Path = Gone, ""
+			return true
+		}
+	}
+	return false
 }
 
 // here notes where in the library the song is.

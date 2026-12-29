@@ -17,8 +17,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Y4JS0N/hymnarr/internal/brainz"
 	"github.com/Y4JS0N/hymnarr/internal/fetch"
 	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/shelf"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
 	"github.com/Y4JS0N/hymnarr/internal/upload"
@@ -130,7 +132,11 @@ type Syncer struct {
 	// Album lists all songs of the album a song is on, or none. It may be nil.
 	Album func(t spotify.Track) []spotify.Track
 
+	// Recording asks MusicBrainz which recording a song is. It may be nil.
+	Recording func(ctx context.Context, want match.Song) (brainz.Recording, error)
+
 	past past
+	away bool // MusicBrainz was given up, which is said once
 }
 
 // Counts sums up a run.
@@ -431,6 +437,10 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			continue
 		}
 		if !due(x, e.list) {
+			c.count(x)
+			continue
+		}
+		if s.recorded(ctx, x) {
 			c.count(x)
 			continue
 		}

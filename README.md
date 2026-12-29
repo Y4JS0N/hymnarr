@@ -5,7 +5,7 @@ Keeps a music library in step with playlists on Spotify and YouTube. Paste a lin
 - **Reads** playlists, albums and songs from Spotify, YouTube, SoundCloud and Bandcamp, and all songs of an artist on Spotify.
 - **Only adds.** A song taken off a playlist stays. A song you deleted from the library is not fetched again unless you ask for it.
 - **Takes no wrong song.** Remixes, live and sped up versions are told apart. When no upload is a sure match, the page shows the closest one and you decide.
-- **Knows what you have.** Songs already in the library, from Lidarr for example, are used as they are.
+- **Knows what you have.** Songs already in the library, from Lidarr for example, are used as they are. Before a download, MusicBrainz is asked whether a song is there under another name.
 - **Shows doubles.** Lists songs that are in the library more than once, with folder, length and size. It never deletes one.
 - **Files like Lidarr:** `Artist/Album (Year)/01 Title.opus`, or `Artist/Singles` for songs without an album. No file is ever replaced.
 - **Tags** cover, synced lyrics, genre and volume, and writes `.m3u` playlists.
@@ -92,7 +92,7 @@ Then remove the HolyArrs container and start it again with your usual command pl
 
 **Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account. A Bandcamp page that leads to the artist's own website is not followed.
 
-**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.9` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
+**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.10` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
 
 **Removing the plugin does not stop the helper**; it goes on downloading. Stop it with `docker compose rm -sf hymnarr-helper` and take it out of `compose.yml`, or with `docker rm -f hymnarr-helper`. On Unraid, remove its container. Your music and playlists stay.
 
@@ -130,6 +130,7 @@ YouTube refuses many VPN addresses, and any address that asks too fast. The sett
 These go to the end of `command` (the end of the `docker run` line, or Post Arguments on Unraid). A folder or file you name must also be under `volumes`, as the helper sees nothing else. `docker compose run --rm hymnarr-helper serve -h` lists them all, such as `-dry` to download nothing, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp. How many songs and how often is set in the plugin.
 
 - `-take-over`: replace `.m3u` files another program wrote, if they are named like a playlist here. This happens once for each playlist. Without it they stay as they are.
+- `-no-musicbrainz`: do not ask MusicBrainz about songs that seem to be missing.
 - `-new-library`: start with an empty library. Without it the helper takes an empty library folder for a disk that is not mounted, and downloads nothing.
 - `-removed <folder>`: songs in this folder are never fetched again, even after it is emptied or deleted. It may be given several times.
 
@@ -145,7 +146,7 @@ Written with Claude.
 
 ## Websites it uses
 
-The plugin calls none. The helper calls Spotify, YouTube and YouTube Music, LRCLIB for lyrics and Deezer for genres, and SoundCloud or Bandcamp when a link is from there. Covers come from the site the song is from.
+The plugin calls none. The helper calls Spotify, YouTube and YouTube Music, LRCLIB for lyrics, Deezer for genres and MusicBrainz to recognise songs, and SoundCloud or Bandcamp when a link is from there. Covers come from the site the song is from.
 
 ## Use it lawfully
 

@@ -114,7 +114,7 @@ func (s *Shelf) put(name string, t upload.Track, lib *library.Library, own strin
 		return f, false, err
 	}
 	f = library.File{Path: path.Join(artist, album, file), Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC,
-		Album: t.Album, Of: t.AlbumArtist, Number: t.Number, Disc: t.Disc}
+		Album: t.Album, Of: t.AlbumArtist, Number: t.Number, Disc: t.Disc, Recording: t.Recording}
 	if t.Link != "" {
 		f.Upload = t.ID
 	}

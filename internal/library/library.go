@@ -36,15 +36,17 @@ type File struct {
 	Artists []string `json:"artists"`
 	Seconds float64  `json:"seconds"`
 	ISRC    string   `json:"isrc,omitempty"`
-	Upload  string   `json:"upload,omitempty"`  // the video it was made from
-	Spotify string   `json:"spotify,omitempty"` // the song it was fetched for, whatever its title says
-	Genres  []string `json:"genres,omitempty"`
-	Album   string   `json:"album,omitempty"`
-	Of      string   `json:"album_artist,omitempty"` // who the album is by
-	Number  int      `json:"number,omitempty"`
-	Disc    int      `json:"disc,omitempty"`
-	Error   string   `json:"error,omitempty"`
-	Form    int      `json:"form"` // which fields were read, see form
+	// Recording is the id MusicBrainz gave it.
+	Recording string   `json:"recording,omitempty"`
+	Upload    string   `json:"upload,omitempty"`  // the video it was made from
+	Spotify   string   `json:"spotify,omitempty"` // the song it was fetched for, whatever its title says
+	Genres    []string `json:"genres,omitempty"`
+	Album     string   `json:"album,omitempty"`
+	Of        string   `json:"album_artist,omitempty"` // who the album is by
+	Number    int      `json:"number,omitempty"`
+	Disc      int      `json:"disc,omitempty"`
+	Error     string   `json:"error,omitempty"`
+	Form      int      `json:"form"` // which fields were read, see form
 
 	kept bool // from memory, as its folder cannot be read now
 }
@@ -52,9 +54,9 @@ type File struct {
 // form goes up when more is read from the tags, so old notes are made anew.
 func form(path string) int {
 	if strings.EqualFold(filepath.Ext(path), ".wma") {
-		return 4
+		return 5
 	}
-	return 3
+	return 4
 }
 
 // karaoke albums often name the version nowhere but in the album.

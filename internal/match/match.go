@@ -315,6 +315,14 @@ func codes(s string) (out []string) {
 	return out
 }
 
+// Versions are the kinds of version the title names, such as "live".
+func (p *Prepared) Versions() []string { return p.title.versions }
+
+// HasCode says whether the song has one of these ISRCs.
+func (p *Prepared) HasCode(any []string) bool {
+	return slices.ContainsFunc(p.codes, func(c string) bool { return slices.Contains(any, c) })
+}
+
 // sameCode says whether the ISRC settles it. Some remixers give the code of
 // one song to another, so the length must not speak against it, and a karaoke
 // file often has the code of the song it was made from.
