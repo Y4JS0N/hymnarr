@@ -32,12 +32,14 @@ type Result struct {
 	Release string   `json:"-"` // for Client.Release; empty for plain uploads
 	Seconds float64  `json:"seconds"`
 	Video   bool     `json:"video"` // an upload, not a release
+	Place   int      `json:"-"`     // on the release, counted from 1; only from Client.Release
 }
 
-// The filters of the page's own Songs and Videos buttons.
+// The filters of the page's own Songs, Videos and Albums buttons.
 const (
 	Songs  = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
 	Videos = "EgWKAQIQAWoKEAkQChAFEAMQBA=="
+	Albums = "EgWKAQIYAWoKEAkQChAFEAMQBA=="
 )
 
 func (c *Client) Search(ctx context.Context, query, filter string) ([]Result, error) {
@@ -66,12 +68,28 @@ func (c *Client) Search(ctx context.Context, query, filter string) ([]Result, er
 	return out, err
 }
 
+// SearchAlbums finds albums. Its results have no ID, but a Release to open.
+func (c *Client) SearchAlbums(ctx context.Context, query string) ([]Result, error) {
+	var out []Result
+	err := c.ask(ctx, "search", map[string]any{"query": query, "params": Albums}, func(item map[string]any) {
+		r, _ := read(item)
+		r.Release, _ = at(item, "navigationEndpoint", "browseEndpoint", "browseId").(string)
+		if r.Album = r.Title; r.Title != "" && strings.HasPrefix(r.Release, "MPRE") {
+			out = append(out, r)
+		}
+	})
+	return out, err
+}
+
 // Release lists the songs of the album or single that r is on. The search
 // leaves some of them out.
 func (c *Client) Release(ctx context.Context, r Result) ([]Result, error) {
 	var out []Result
+	place := 0
 	err := c.ask(ctx, "browse", map[string]any{"browseId": r.Release}, func(item map[string]any) {
 		t, _ := read(item)
+		place++ // also for a song that cannot be played
+		t.Place = place
 		t.Album, t.Release = r.Album, r.Release
 		if len(t.Artists) == 0 {
 			t.Artists = r.Artists // only named where they differ from the album's
@@ -200,7 +218,7 @@ func read(row map[string]any) (Result, bool) {
 			r.Release, _ = at(run, "navigationEndpoint", "browseEndpoint", "browseId").(string)
 		case kind == "MUSIC_PAGE_TYPE_ARTIST" || kind == "MUSIC_PAGE_TYPE_USER_CHANNEL":
 			r.Artists = append(r.Artists, text)
-		case strings.Trim(text, " •,&") != "" && text != "Song" && text != "Video":
+		case strings.Trim(text, " •,&") != "" && text != "Song" && text != "Video" && text != "Album" && text != "Single" && text != "EP":
 			loose = append(loose, text)
 		}
 	}

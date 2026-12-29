@@ -90,6 +90,8 @@ type Prepared struct {
 	pieces  []string // the names in artists such as "A & B" or "AdeleVEVO"
 	codes   []string // the ISRCs, tidied up
 	makes   []string // the kinds of version a channel is called after
+	acts    []act
+	rest    []string // the names of all artists that are no such act
 	names   text     // all artists
 	line    text     // the whole title
 	called  text     // the song's name alone
@@ -101,7 +103,8 @@ func Prepare(s Song) Prepared {
 	for _, a := range s.Artists {
 		p.artists = append(p.artists, foldName(a))
 		p.pieces = append(p.pieces, pieces(a)...)
-		p.makes = append(p.makes, kinds(strings.Join(channels.FindAllString(a, -1), " "))...)
+		p.makes = append(p.makes, kindsIn(channels, a)...)
+		p.addAct(a)
 	}
 	p.makes = all(p.makes, nil)
 	p.title = parse(s.Title, p.artists)
@@ -152,7 +155,7 @@ func (want *Prepared) score(have *Prepared) float64 {
 		s = min(s, 0.6)
 	}
 	// "Adele Karaoke" does not say in each title that Adele is not singing.
-	if !slices.Equal(want.makes, have.makes) && !slices.Equal(all(w.versions, want.makes), all(h.versions, have.makes)) {
+	if a, b := want.made(have, true), have.made(want, false); !slices.Equal(a, b) && !slices.Equal(all(w.versions, a), all(h.versions, b)) {
 		s = min(s, 0.6)
 	}
 	// "Kings of Leon" are not Leon, and any album may have an "Intro". Only the
@@ -174,8 +177,85 @@ func (want *Prepared) score(have *Prepared) float64 {
 var everywhere = regexp.MustCompile(`^(intro|outro|interlude|intermission|skit|prelude|prolog(ue)?|epilog(ue)?|untitled|freestyle)$`)
 
 // channels are the versions that whole channels make, often under the plain
-// name of the song.
-var channels = regexp.MustCompile(`(?i)\b(karaoke|instrumental|nightcore)s?\b`)
+// name of the song. Acts that copy an artist do so too, but "Cover Drive" is a band.
+var (
+	channels = regexp.MustCompile(`(?i)\b(karaoke|instrumental|nightcore)s?\b`)
+	copies   = regexp.MustCompile(`(?i)\b(tribute|cover|8d|sped[\s-]*up|speed[\s-]*up|slowed)s?\b`)
+)
+
+func kindsIn(re *regexp.Regexp, artist string) (out []string) {
+	for _, m := range re.FindAllStringSubmatch(artist, -1) {
+		if strings.EqualFold(m[1], "tribute") {
+			out = append(out, "cover")
+		}
+		out = append(out, kinds(m[1])...)
+	}
+	return out
+}
+
+// act is an artist whose name may say that it copies another one.
+type act struct {
+	kinds []string
+	is    []string // the names of the act itself, "Cover Drive" in "Marla & Cover Drive"
+	own   []text   // each of them alone
+	name  text     // the whole, without signs such as "&"
+	other text     // the same without the act's own names
+}
+
+// addAct sorts the names in an artist into those of acts and of others.
+func (p *Prepared) addAct(artist string) {
+	k := kindsIn(copies, artist)
+	if k == nil {
+		p.rest = append(p.rest, pieces(artist)...)
+		return
+	}
+	a := act{kinds: k, is: []string{foldName(artist)}}
+	var others []string
+	all := between.Split(artist, -1)
+	for _, one := range all {
+		if copies.MatchString(one) {
+			a.is, a.own = append(a.is, pieces(one)...), append(a.own, read(one))
+		} else {
+			p.rest, others = append(p.rest, pieces(one)...), append(others, one)
+		}
+	}
+	a.name, a.other = read(all...), read(others...)
+	p.acts = append(p.acts, a)
+}
+
+// copies says whether the act is named after an artist of the song. "Marla &
+// Cover Drive" are two artists, but "Simon & Garfunkel Tribute Band" is one act.
+func (a *act) copies(other *Prepared) bool {
+	return slices.ContainsFunc(other.Artists, func(n string) bool {
+		n = read(between.Split(n, -1)...).s
+		return a.name.count(n) > a.other.count(n)
+	}) ||
+		slices.ContainsFunc(a.own, func(t text) bool {
+			return slices.ContainsFunc(other.pieces, func(n string) bool { return t.count(n) > 0 })
+		})
+}
+
+// made are the kinds of version the artists of p stand for, next to the song
+// of other. An act counts when it is named after an artist of the other song,
+// or when nobody else on this one is an artist of it. With titled set, the
+// title of the other song may name its artists too, as uploads by a label do.
+func (p *Prepared) made(other *Prepared, titled bool) []string {
+	if len(p.acts) == 0 {
+		return p.makes
+	}
+	shared := func(names []string) bool {
+		return slices.ContainsFunc(names, func(n string) bool {
+			return slices.Contains(other.pieces, n) || titled && (other.head == n || other.line.count(n) > 0)
+		})
+	}
+	out := slices.Clone(p.makes)
+	for _, a := range p.acts {
+		if !shared(a.is) && (a.copies(other) || !shared(p.rest)) { // else the act is an artist of both
+			out = append(out, a.kinds...)
+		}
+	}
+	return all(out, nil)
+}
 
 // all are the kinds of both, sorted and each once.
 func all(a, b []string) []string {
@@ -306,6 +386,18 @@ func (want Prepared) Near(have Prepared) float64 {
 func (want Prepared) Sibling(have Prepared) bool {
 	artist, _ := artistScore(&want, &have)
 	return want.title.name == have.title.name && !slices.Equal(want.title.versions, have.title.versions) && artist >= 0.9
+}
+
+// SameVersion says whether have may be the wanted song under another name: it
+// is by the same artist, and neither the version nor a number such as that in
+// "Part 2" speaks against it. Alike is how much the names have in common.
+func (want Prepared) SameVersion(have Prepared) (alike float64, ok bool) {
+	w := want.title
+	h, _ := want.reading(&have, 0)
+	artist, _ := artistScore(&want, &have)
+	ok = artist >= 0.9 && w.number == h.number && slices.Equal(want.made(&have, true), have.made(&want, false)) &&
+		slices.Equal(w.versions, h.versions) && !otherNote(w, h, 0)
+	return ratio(w.name, h.name), ok
 }
 
 // Best returns the position of the library song that fits best, or -1 when

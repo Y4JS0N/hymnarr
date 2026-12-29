@@ -74,6 +74,7 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 			return false, errors.New("this song needs no upload")
 		}
 		x.Pick, x.State, x.Error, x.Tries, x.Next, again = id, "", "", 0, time.Time{}, true
+		x.Artist = "" // the picked upload may be by another one
 	case Refuse:
 		if x.Offer == nil {
 			return false, errors.New("this song has no upload to turn down")
@@ -90,12 +91,12 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 		if x.State != Gone {
 			return false, errors.New("this song was not removed")
 		}
-		x.Want, x.State, x.Tries, x.Next, again = true, "", 0, time.Time{}, true
+		x.Want, x.State, x.Error, x.Tries, x.Next, again = true, "", "", 0, time.Time{}, true
 	case Retry:
 		if x.State != Failed && x.State != NoMatch {
 			return false, errors.New("this song is not waiting for another try")
 		}
-		x.State, x.Next, again = "", time.Time{}, true
+		x.State, x.Error, x.Next, again = "", "", time.Time{}, true
 	case Right, Rename:
 		if err := s.name(ctx, &x, a); err != nil {
 			return false, err

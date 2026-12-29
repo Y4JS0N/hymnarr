@@ -14,6 +14,7 @@ import (
 
 type Searcher interface {
 	Search(ctx context.Context, query, filter string) ([]ytmusic.Result, error)
+	SearchAlbums(ctx context.Context, query string) ([]ytmusic.Result, error)
 	Release(ctx context.Context, r ytmusic.Result) ([]ytmusic.Result, error)
 }
 
@@ -38,8 +39,8 @@ func off(want match.Song, r ytmusic.Result) float64 {
 // Find looks among releases first and among plain uploads only after that,
 // since a release has the studio sound and the right length. Uploads in not
 // were turned down by a person. Of two that fit as well, it takes the one
-// closer in length.
-func Find(ctx context.Context, s Searcher, want match.Song, not ...string) (Found, error) {
+// closer in length. The place on the album may be nil.
+func Find(ctx context.Context, s Searcher, want match.Song, on *Place, not ...string) (Found, error) {
 	w := match.Prepare(want)
 	var near Found
 	best := func(results []ytmusic.Result) (best Found, ok bool) {
@@ -80,6 +81,9 @@ func Find(ctx context.Context, s Searcher, want match.Song, not ...string) (Foun
 				return f, nil
 			}
 		}
+	}
+	if f, ok := on.find(ctx, s, not); ok {
+		return f, nil
 	}
 	// Strangers upload songs without naming the artist, so the title is also
 	// looked for on its own.

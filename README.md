@@ -14,6 +14,8 @@ Keeps a music library in step with playlists on Spotify and YouTube. Paste a lin
 
 A HolyArrs plugin can bring FFmpeg along, and other programs only if HolyArrs agrees first. Downloading also needs yt-dlp, which needs programs of its own and new versions often. So there is a **plugin**, which is the page, and a **helper**, a container that does the work. They talk through one shared folder and open no port.
 
+**Planned:** one plugin with everything inside and no helper to set up. HolyArrs is open to it, but it is a bigger rebuild and will take some time. Until then the two parts stay and get updates.
+
 ## Set up
 
 You need HolyArrs 1.4 or newer in Docker, on a computer with a 64-bit Intel, AMD or ARM processor. The steps are for Docker Compose; without it, see [docker run](#docker-run) and [Unraid](#unraid).
@@ -90,13 +92,13 @@ Then remove the HolyArrs container and start it again with your usual command pl
 
 **Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account. A Bandcamp page that leads to the artist's own website is not followed.
 
-**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.7` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
+**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.8` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
 
 **Removing the plugin does not stop the helper**; it goes on downloading. Stop it with `docker compose rm -sf hymnarr-helper` and take it out of `compose.yml`, or with `docker rm -f hymnarr-helper`. On Unraid, remove its container. Your music and playlists stay.
 
 **Something wrong?** `docker compose logs hymnarr-helper` (or `docker logs hymnarr-helper`) says what. "Cannot write to the folder" and "the settings cannot be read" mostly mean that the two run as different users.
 
-**"Could not read part of the library"?** The page names what the helper may not read. It goes on without those folders, and songs it knew there still count as yours. Give its user the right to read them. If too much is locked, it downloads nothing until you do. Recycle bins and other system folders of a NAS, such as `#recycle` and `@eaDir`, are passed over, and so is everything that starts with a dot. Hymnarr does not follow links inside the music folder: if an artist folder is only a link to another place, new songs for it wait in the inbox.
+**"Could not read part of the library"?** The page names what the helper may not read. It goes on without those folders, and songs it knew there still count as yours. Give its user the right to read them. If too much is locked, it downloads nothing until you do. Recycle bins and other system folders of a NAS, such as `#recycle` and `@eaDir`, are passed over, and so is everything that starts with a dot. Hymnarr does not follow links inside the music folder: if an artist folder is only a link to another place, the first two new songs for it wait in the inbox, and the rest are not downloaded until it is a real folder.
 
 **White page, or "could not load its own files"?** A login page in front of HolyArrs, such as Authelia or Tinyauth, stops the page's files: HolyArrs shows plugin pages in a closed frame, which sends no login cookies. Let the path `/api/v1/plugin-page-files/` through without that login. HolyArrs protects those files with a random address of its own.
 

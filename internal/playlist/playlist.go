@@ -50,6 +50,10 @@ type Song struct {
 	Tries int             `json:"tries,omitempty"`
 	Next  time.Time       `json:"next,omitzero"`  // not tried again before this
 	Left  bool            `json:"left,omitempty"` // no longer on the playlist
+	// Artist is who an upload is by, if that was looked up without downloading it.
+	Artist string `json:"artist,omitempty"`
+	// Beside are the other known songs of its album, for Remote.Get.
+	Beside []spotify.Track `json:"-"`
 }
 
 // List is a source and all songs it ever held, in the source's order.
@@ -96,6 +100,8 @@ type Remote interface {
 	// Get downloads one song and returns it as it was filed, for an upload
 	// says more about itself than a playlist does.
 	Get(ctx context.Context, x *Song) (upload.Track, fetch.Report, error)
+	// Look reads what an upload says about itself without downloading it.
+	Look(ctx context.Context, link string) (upload.Track, error)
 	// Rename changes the names in a song's tags.
 	Rename(ctx context.Context, file string, t upload.Track) error
 }
@@ -136,6 +142,9 @@ var ErrBlocked = errors.New("several downloads in a row failed, so the site is p
 
 // ErrUnfiled ends a run whose downloads pile up in the inbox.
 var ErrUnfiled = errors.New("several downloads in a row could not be put in the library; the log of the helper says why")
+
+// closed is why a song waits whose folder nobody can write to.
+const closed = "the folder of this artist is locked or only a link, so its songs wait"
 
 const inARow = 5
 
@@ -229,8 +238,19 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 const youTube = "youtube.com"
 
 // locked are the errors of songs a site sells, has lost or keeps from a country. They say nothing
-// about whether it still answers.
-var locked = regexp.MustCompile(`DRM protected|Requested format is not available|HTTP Error 404|geo restriction|from your location|in your country`)
+// about whether it still answers. From YouTube only the ones about a country count, as it gives
+// the others when it refuses too.
+var (
+	locked  = regexp.MustCompile(`DRM protected|Requested format is not available|HTTP Error 404|` + country.String())
+	country = regexp.MustCompile(`geo restriction|from your location|in your country`)
+)
+
+func isLocked(site string, err error) bool {
+	if site == youTube {
+		return country.MatchString(err.Error())
+	}
+	return locked.MatchString(err.Error())
+}
 
 // site is where the song is loaded from. What has no link is looked for on YouTube.
 func (x *Song) site() string {
@@ -316,16 +336,13 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 	unfiled, tries := 0, 0
 	bad := map[string]int{}                      // failures in a row by site
 	stuck := map[string]int{}                    // songs by artist that could not be filed
-	shut := map[*List]int{}                      // the same by list, for uploads, without the first of each artist
+	shut := map[*List]bool{}                     // lists with uploads for a closed folder
 	others := errors.Is(stop, upload.ErrRefused) // only YouTube refuses
 	open := func(x *Song) bool {
 		return bad[x.site()] < inARow && (stop == nil || others && x.site() != youTube)
 	}
-	// loose says whether the song's folder is not known to be closed. The artist of
-	// an upload may show only once it is loaded, so its list counts as well.
-	loose := func(x *Song, l *List) bool {
-		return stuck[x.folder()] < 2 && (x.Link == "" || x.asked() || shut[l] < inARow-1)
-	}
+	// loose says whether the song's folder is not known to be closed.
+	loose := func(x *Song) bool { return stuck[x.folder()] < 2 }
 	file := func(x *Song, l *List) {
 		if s.Shelf == nil || s.Dry || unfiled == inARow {
 			return
@@ -338,7 +355,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		// One folder nobody can write to must not keep all other artists out.
 		if stuck[x.folder()]++; stuck[x.folder()] > 1 {
 			if x.Link != "" {
-				shut[l]++
+				shut[l] = true
 			}
 			return
 		}
@@ -358,8 +375,13 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		if x.State == Got { // left over from a run that could not file it
 			file(x, l)
 		}
+		if x.State == "" { // an old failure is not why it waits
+			if x.Error = ""; !loose(x) {
+				x.Error = closed
+			}
+		}
 		return (!x.Left || x.asked()) && (x.State == "" || (x.State == Failed || x.State == NoMatch) && late(x)) &&
-			open(x) && !s.Dry && (s.Limit <= 0 || tries < s.Limit) && loose(x, l)
+			open(x) && !s.Dry && (s.Limit <= 0 || tries < s.Limit) && loose(x)
 	}
 	for _, e := range s.songs(sources) {
 		if ctx.Err() != nil {
@@ -402,12 +424,25 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		}
 		tries++
 		before, asked, site := *x, x.Want || x.Pick != "", x.site()
-		err := s.get(ctx, x)
+		var err error
+		// The artist of an upload may show only once it is loaded. After one closed
+		// folder in the list that is looked up first, to load no more songs for it.
+		if shut[e.list] && x.Link != "" && x.Pick == "" && x.Artist == "" && !x.Named {
+			err = s.peek(ctx, x)
+		}
+		wait := err == nil && !loose(x)
+		if err == nil && !wait {
+			err = s.get(ctx, x)
+		}
 		if err != nil && ctx.Err() != nil {
 			*x = before // it did not fail, it was stopped
 			return ctx.Err()
 		}
-		if err == nil {
+		if wait {
+			tries-- // nothing was loaded, so others get their turn
+			x.State, x.Error = "", closed
+			s.Say("waits: %s: %s", x.name(), closed)
+		} else if err == nil {
 			s.Say("got %s", x.Path)
 			if s.lookAgain(x, asked); x.State == Got {
 				file(x, e.list)
@@ -421,7 +456,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			bad[site] = 0
 		case x.State == NoMatch:
 			s.Say("no match for %s", x.name())
-		case site != youTube && locked.MatchString(err.Error()):
+		case isLocked(site, err):
 			tries-- // a set full of them must not take the turn of all others
 			s.Say("cannot be had: %s: %v", x.name(), err)
 		default:
@@ -470,6 +505,9 @@ func (st *State) Waits() bool {
 
 // folder tells the artists' folders apart.
 func (x *Song) folder() string {
+	if x.Artist != "" && !x.Named {
+		return x.Artist
+	}
 	return strings.ToLower(cmp.Or(x.AlbumArtist, strings.Join(x.Artists[:min(len(x.Artists), 1)], "")))
 }
 
@@ -541,18 +579,55 @@ func (c *Counts) count(x *Song) {
 	}
 }
 
+// peek finds out who an upload is by.
+func (s *Syncer) peek(ctx context.Context, x *Song) error {
+	t, err := s.Remote.Look(ctx, x.Link)
+	if err != nil {
+		return s.failed(x, fetch.Report{}, err)
+	}
+	x.Artist = (&Song{Track: t}).folder()
+	return nil
+}
+
 func (s *Syncer) get(ctx context.Context, x *Song) error {
+	x.Beside = s.beside(x)
 	t, r, err := s.Remote.Get(ctx, x)
+	x.Beside = nil
+	if err != nil {
+		return s.failed(x, r, err)
+	}
+	t.ID = x.ID
+	x.Track, x.State, x.Path, x.Error, x.Offer, x.Next = t, Got, filepath.Base(r.Path), "", nil, time.Time{}
+	x.Want, x.Soon, x.Pick, x.Artist = false, false, "", ""
+	x.Tries++
+	s.fetched(x)
+	return nil
+}
+
+// beside are the other songs of the same album on any list. An album that came
+// out twice under one name has two dates.
+func (s *Syncer) beside(x *Song) (out []spotify.Track) {
+	if x.Link != "" || x.Album == "" || x.Number <= 0 {
+		return nil
+	}
+	seen := map[string]bool{x.ID: true}
+	for _, l := range s.State.Lists {
+		for _, y := range l.Songs {
+			if !seen[y.ID] && y.Link == "" && y.Number > 0 && y.Album == x.Album && y.AlbumArtist == x.AlbumArtist && y.Date == x.Date {
+				seen[y.ID] = true
+				out = append(out, y.Track.Track)
+			}
+		}
+	}
+	return out
+}
+
+// failed notes why there is no download and when to try again.
+func (s *Syncer) failed(x *Song, r fetch.Report, err error) error {
 	x.Tries++
 	soon := x.Soon
 	x.Soon = false
 	switch {
-	case err == nil:
-		t.ID = x.ID
-		x.Track, x.State, x.Path, x.Error, x.Offer, x.Next = t, Got, filepath.Base(r.Path), "", nil, time.Time{}
-		x.Want, x.Soon, x.Pick = false, false, ""
-		s.fetched(x)
-		return nil
 	case errors.Is(err, fetch.ErrNoMatch):
 		// Someone may upload it later.
 		x.State, x.Next = NoMatch, s.Now().Add(7*24*time.Hour)
@@ -563,7 +638,7 @@ func (s *Syncer) get(ctx context.Context, x *Song) error {
 	case errors.Is(err, upload.ErrRefused):
 		x.Tries--
 		x.Soon = soon
-		x.State = "" // not this song's fault: its turn comes in the next run
+		x.State, x.Error = "", "" // not this song's fault: its turn comes in the next run
 		return err
 	default:
 		// 6 hours, 12, 24, and so on up to 8 days.

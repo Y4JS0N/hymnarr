@@ -60,7 +60,7 @@ func TestAForgottenDownloadIsTakenUp(t *testing.T) {
 	Clean(inbox)
 	for _, get := range []func() (Report, error){
 		func() (Report, error) { return g.GetPicked(ctx, one, "aaaaaaaaaaa", inbox) },
-		func() (Report, error) { return g.Get(ctx, one, inbox) },
+		func() (Report, error) { return g.Get(ctx, one, nil, inbox) },
 	} {
 		if again, err := get(); err != nil || again.Path != first.Path || again.Source.ID != "aaaaaaaaaaa" || loads() != 1 {
 			t.Fatalf("%+v %v after %d downloads", again, err, loads())

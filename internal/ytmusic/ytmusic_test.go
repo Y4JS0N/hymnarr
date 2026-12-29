@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +57,32 @@ func TestReleaseReadsLengths(t *testing.T) {
 	got, err := (&Client{HTTP: s.Client(), Base: s.URL}).Release(context.Background(), Result{Release: "x", Album: "Single", Artists: []string{"Mariah Vale"}})
 	if err != nil || len(got) != 1 || got[0].Seconds != 110 || got[0].Artists[0] != "Mariah Vale" || got[0].Album != "Single" {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestAlbums(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "search") {
+			fmt.Fprint(w, `{"x":[{"musicResponsiveListItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_1"}},"flexColumns":[
+				{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Rivers"}]}}},
+				{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Album"},{"text":" • "},{"text":"Band"},{"text":" • "},{"text":"1967"}]}}}]}}]}`)
+			return
+		}
+		row := func(id, title string) string {
+			return `{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"` + id + `"},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"` + title + `"}]}}}],
+				"fixedColumns":[{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":"2:51"}]}}}]}}`
+		}
+		fmt.Fprint(w, `{"x":[`+row("a", "One")+`,`+row("", "Not for sale")+`,`+row("c", "Three")+`]}`)
+	}))
+	defer s.Close()
+	c := &Client{HTTP: s.Client(), Base: s.URL}
+	albums, err := c.SearchAlbums(context.Background(), "x")
+	if err != nil || len(albums) != 1 || albums[0].Release != "MPREb_1" || albums[0].Title != "Rivers" || len(albums[0].Artists) != 1 || albums[0].Artists[0] != "Band" {
+		t.Fatalf("%+v %v", albums, err)
+	}
+	songs, err := c.Release(context.Background(), albums[0])
+	if err != nil || len(songs) != 2 || songs[1].Place != 3 || songs[1].Artists[0] != "Band" {
+		t.Errorf("%+v %v", songs, err)
 	}
 }
 

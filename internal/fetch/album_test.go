@@ -1,0 +1,80 @@
+package fetch
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/Y4JS0N/hymnarr/internal/match"
+	"github.com/Y4JS0N/hymnarr/internal/spotify"
+	"github.com/Y4JS0N/hymnarr/internal/ytmusic"
+)
+
+// The third song of an album, under other names and in other places.
+func TestFindOnTheAlbum(t *testing.T) {
+	band := []string{"Band"}
+	names := []string{"Morning", "Candle", "Schwanensee", "Thunder", "Velvet", "Compass"}
+	const plain, other = "Swan Lake", "Schwanensee"
+	for _, c := range []struct {
+		what, title string
+		seconds     float64 // of the upload; the song has 203
+		beside      int
+		change      func([]ytmusic.Result) []ytmusic.Result
+		found       bool
+	}{
+		{"another language", plain, 203, 5, nil, true},
+		{"a second off", plain, 204, 5, nil, true},
+		{"nearly the name", "Schwanen See Suite", 203, 3, nil, true},
+		{"too few songs known", other + " x", 203, 2, nil, false},
+		{"another length", plain, 210, 5, nil, false},
+		{"a live version", other + " (Live)", 203, 5, nil, false},
+		{"another part", other + " 2", 203, 5, nil, false},
+		{"three songs do not vouch for any name", plain, 203, 3, func(r []ytmusic.Result) []ytmusic.Result {
+			for i := range 6 {
+				r = append(r, ytmusic.Result{ID: "more", Title: fmt.Sprint("More ", i), Artists: band, Seconds: 90, Place: 7 + i})
+			}
+			return r
+		}, false},
+		{"a bonus song in front", plain, 203, 5, func(r []ytmusic.Result) []ytmusic.Result {
+			for i := range r {
+				r[i].Place++
+			}
+			return append([]ytmusic.Result{{ID: "bonus", Title: "Bonus", Artists: band, Seconds: 203, Place: 1}}, r...)
+		}, true},
+		{"another order", plain, 203, 5, func(r []ytmusic.Result) []ytmusic.Result {
+			for i := range r {
+				r[i].Place = len(r) - i
+			}
+			return r
+		}, false},
+		{"it is not there", plain, 203, 5, func(r []ytmusic.Result) []ytmusic.Result { return append(r[:2:2], r[3:]...) }, false},
+	} {
+		var beside []spotify.Track
+		var tracks []ytmusic.Result
+		var want spotify.Track
+		for i, n := range names {
+			s := spotify.Track{ID: n, Title: n, Artists: band, Album: "Rivers", AlbumArtist: "Band", Number: i + 1, Disc: 1, Seconds: 201 + float64(i)}
+			r := ytmusic.Result{ID: n, Title: n, Artists: band, Seconds: s.Seconds, Place: i + 1}
+			if i == 2 {
+				want, r.ID, r.Title, r.Seconds = s, "right", c.title, c.seconds
+			} else if len(beside) < c.beside {
+				beside = append(beside, s)
+			}
+			tracks = append(tracks, r)
+		}
+		for i := range 4 { // a playlist holds other albums too
+			beside = append(beside, spotify.Track{Title: fmt.Sprint("Other ", i), Artists: band, Album: "Other", AlbumArtist: "Band", Number: 4 + i, Seconds: 150})
+		}
+		if c.change != nil {
+			tracks = c.change(tracks)
+		}
+		f := fake{"albums": {{Title: "Rivers (Karaoke Version)", Artists: band, Release: "sung"}, {Title: "Rivers (Deluxe Edition)", Artists: band, Release: "album"}}, "album": tracks}
+		got, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside})
+		if (err == nil && got.ID == "right") != c.found || err == nil && !c.found {
+			t.Errorf("%s: %+v %v", c.what, got, err)
+		}
+		if _, err := Find(context.Background(), f, match.Song{Title: want.Title, Artists: want.Artists, Seconds: want.Seconds}, &Place{want, beside}, "right"); err == nil {
+			t.Errorf("%s: a person had turned it down", c.what)
+		}
+	}
+}

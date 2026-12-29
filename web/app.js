@@ -116,8 +116,8 @@ function expire() {
 // The helper may take minutes to answer, so a pressed button counts at once. If
 // the helper then refuses, the row comes back and the message names it.
 const FORESEEN = {
-  skip: { state: 'gone', offer: null }, bring: { state: '', asked: true }, retry: { state: '', asked: true },
-  pick: { state: '', offer: null, asked: true }, refuse: { state: '', offer: null }, right: { doubt: false },
+  skip: { state: 'gone', offer: null }, bring: { state: '', error: '', asked: true }, retry: { state: '', error: '', asked: true },
+  pick: { state: '', error: '', offer: null, asked: true }, refuse: { state: '', error: '', offer: null }, right: { doubt: false },
 };
 function foreseen() {
   const pressed = new Map([...waiting.values()].filter((w) => w.at).map((w) => [w.song, w.do]));
@@ -285,7 +285,7 @@ function missingRow(x) {
     el('div', { className: 'what' },
       el('p', { className: 'name' }, name(x)),
       el('p', { className: 'sub' }, sub),
-      x.error && (x.state === 'failed' || x.state === 'got') ? el('p', { className: 'sub bad-text' }, W.errors[shortError(x.error)] || shortError(x.error)) : null),
+      x.error && (x.state !== 'gone' && x.state !== 'nomatch') ? el('p', { className: 'sub bad-text' }, W.errors[shortError(x.error)] || shortError(x.error)) : null),
     isOpen(x, 'link') ? linkForm(x) : el('div', { className: 'acts' },
       gone ? act(W.bring, x.id, { do: 'bring', song: x.id }, name(x)) : null,
       x.state === 'failed' || x.state === 'nomatch' ? act(W.retry, x.id, { do: 'retry', song: x.id }, name(x)) : null,

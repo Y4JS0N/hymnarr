@@ -49,14 +49,15 @@ type Report struct {
 var videoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 
 // Get finds, downloads and tags one song inside dir. A missing cover or
-// missing lyrics is a note; anything wrong with the audio is an error.
-func (g *Getter) Get(ctx context.Context, t spotify.Track, dir string, not ...string) (Report, error) {
+// missing lyrics is a note; anything wrong with the audio is an error. Beside
+// are other songs of the same album, if any are known.
+func (g *Getter) Get(ctx context.Context, t spotify.Track, beside []spotify.Track, dir string, not ...string) (Report, error) {
 	if n, ok := left(dir, t.ID, func(n note) bool {
 		return sameNames(n.Track.Track, t) && !slices.Contains(not, n.Report.Source.ID)
 	}); ok {
 		return n.Report, nil
 	}
-	found, err := Find(ctx, g.Search, match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}, not...)
+	found, err := Find(ctx, g.Search, match.Song{Title: t.Title, Artists: t.Artists, Seconds: t.Seconds, ISRC: t.ISRC}, &Place{t, beside}, not...)
 	r := Report{Source: found}
 	if err != nil {
 		return r, err
