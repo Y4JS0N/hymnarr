@@ -34,11 +34,11 @@ func TestLanguages(t *testing.T) {
 	still := map[string][]string{
 		"Spanish": {
 			"Video Oficial", "Videoclip Oficial", "Audio Oficial", "Vídeo Musical", "Lyric Video Oficial", "Video con Letra", "Oficial Video HD",
-			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum", "Versión del Disco", "De la Película \"En Vivo\"",
+			"Remasterizado", "Remasterizado en 2011", "Versión Remasterizada", "Edición Deluxe", "Pista Adicional", "Versión del Álbum", "Versión del Disco", "Versión Deluxe", "Versión Explicit", "Versión Single Remasterizada", "Versión del Álbum Remasterizada", "Versión Video Oficial", "Versión Lyric Video", "De la Película \"En Vivo\"",
 			"De la Película \"Rivera\"", "Banda Sonora Original",
 		},
 		"Portuguese": {
-			"Clipe Oficial", "Vídeo Oficial", "Videoclipe Oficial", "Áudio Oficial", "Remasterizada", "Edição de Luxo", "Faixa Bônus", "Versão do Álbum",
+			"Clipe Oficial", "Vídeo Oficial", "Videoclipe Oficial", "Áudio Oficial", "Remasterizada", "Edição de Luxo", "Faixa Bônus", "Versão do Álbum", "Versão Deluxe", "Versão Remaster",
 			"Do Filme Rivera", "Trilha Sonora",
 		},
 		"French": {

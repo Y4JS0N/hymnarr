@@ -40,11 +40,13 @@ var (
 	handle    = regexp.MustCompile(`(^|\s)[@#][\p{L}\p{N}_.]+`)
 	separator = regexp.MustCompile(`\s+[-–—]\s+|\s*[–—]\s*`)
 	bar       = regexp.MustCompile(`\s+[|｜]+\s+`)
-	junk      = regexp.MustCompile(`(?i)\b(tiktok|viral|trending|full album|free download|out now|official (music )?video|official audio|estreno|lancamento|ya disponible|ja disponivel|descarga gratis|download gratuito)\b`)
-	extra     = regexp.MustCompile(`(?i)^\s*(prod\b.*|full version|house|techno|hardstyle|edm|dnb|deep house|.*\b(records|music|recordings))\s*$`)
-	ending    = regexp.MustCompile(`(?i)(\b(remix|edit|bootleg|mashup|flip))\s+(official\s+)?([aá]udio|v[ií]deo|visuali[sz]er|lyrics|clip)(\s+(oficial|officiel(le)?|ufficiale))?$`)
-	guest     = regexp.MustCompile(`(?i)\s+(feat\.?|ft\.?|featuring)\s+`)
-	remixer   = regexp.MustCompile(`(?i)[\(\[]\s*([^\(\)\[\]]+?)\s+(remix|rmx|bootleg|mashup|flip|rework|edit)\b[^\(\)\[\]]*[\)\]]`)
+	junk      = regexp.MustCompile(`(?i)\b(tiktok|viral|trending|full album|free download|out now|official (music )?video|official audio)\b`)
+	// news is junk too, but never in a segment that names a version.
+	news    = regexp.MustCompile(`(?i)\b(estreno|lan[cç]amento|ya disponible|j[aá] dispon[ií]vel|descarga gratis|download gratuito)\b`)
+	extra   = regexp.MustCompile(`(?i)^\s*(prod\b.*|full version|house|techno|hardstyle|edm|dnb|deep house|.*\b(records|music|recordings))\s*$`)
+	ending  = regexp.MustCompile(`(?i)(\b(remix|edit|bootleg|mashup|flip))\s+(official\s+)?([aá]udio|v[ií]deo|visuali[sz]er|lyrics|clip)(\s+(oficial|officiel(le)?|ufficiale))?$`)
+	guest   = regexp.MustCompile(`(?i)\s+(feat\.?|ft\.?|featuring)\s+`)
+	remixer = regexp.MustCompile(`(?i)[\(\[]\s*([^\(\)\[\]]+?)\s+(remix|rmx|bootleg|mashup|flip|rework|edit)\b[^\(\)\[\]]*[\)\]]`)
 	// remixed is the other order, "Remix de Someone".
 	remixed = regexp.MustCompile(`(?i)[\(\[]\s*(remix|remezcla|bootleg|mashup|flip|rework|edit)\s+(de|di|do|da|by|por|par|von)\s+([^\(\)\[\]]+?)\s*[\)\]]`)
 	year    = regexp.MustCompile(`^\d+$`)
@@ -132,13 +134,13 @@ func clean(title string) string {
 	segments := bar.Split(title, -1)
 	title = segments[0]
 	for _, s := range segments[1:] {
-		if match.IsVersion(s) && !junk.MatchString(match.English(s)) {
+		if match.IsVersion(s) && !junk.MatchString(s) {
 			title += " (" + strings.TrimSpace(s) + ")"
 		}
 	}
 	title = bracket.ReplaceAllStringFunc(title, func(m string) string {
 		in := strings.TrimSpace(strings.Trim(strings.TrimSpace(m), "()[]"))
-		if in == "" || match.IsNoise(in) || !match.IsVersion(in) && (extra.MatchString(in) || junk.MatchString(match.English(in))) {
+		if in == "" || match.IsNoise(in) || !match.IsVersion(in) && (extra.MatchString(in) || junk.MatchString(in) || news.MatchString(in)) {
 			return ""
 		}
 		if m[len(m)-1] == ']' && extra.MatchString(in) {
