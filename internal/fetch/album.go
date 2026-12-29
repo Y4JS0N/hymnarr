@@ -89,11 +89,27 @@ func inPlace(want spotify.Track, beside []spotify.Track, tracks []ytmusic.Result
 	if agree < 3 || agree*5 < len(beside)*4 {
 		return ytmusic.Result{}, false
 	}
+	// The album may have another order there. A song with the wanted name is the
+	// song, and if its length is wrong, the one in its place still is not.
+	w, named, best := match.Prepare(song(want)), -1, 0.0
+	for i := range tracks {
+		if s := w.Score(have[i]); !taken[i] && s >= match.Accept && s > best {
+			named, best = i, s
+		}
+	}
+	if named >= 0 {
+		return tracks[named], true
+	}
 	i := slices.IndexFunc(tracks, func(t ytmusic.Result) bool { return t.Place == want.Number+shift })
 	if i < 0 || taken[i] || math.Abs(want.Seconds-tracks[i].Seconds) > 2 {
 		return ytmusic.Result{}, false
 	}
-	alike, ok := match.Prepare(song(want)).SameVersion(have[i])
+	alike, ok := w.SameVersion(have[i])
+	for j := range tracks {
+		if other, _ := w.SameVersion(have[j]); j != i && other >= 0.85 && other > alike {
+			return ytmusic.Result{}, false
+		}
+	}
 	// Two editions may have different songs in one place. A name with nothing in
 	// common, as in another alphabet, needs most of the album to agree.
 	if !ok || alike < 0.5 && (agree < len(beside) || agree*2 < len(tracks)) {

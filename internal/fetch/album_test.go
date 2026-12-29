@@ -47,6 +47,13 @@ func TestFindOnTheAlbum(t *testing.T) {
 			}
 			return r
 		}, false},
+		{"the title is in another place", "Compass Two", 203, 5, func(r []ytmusic.Result) []ytmusic.Result {
+			r[2].ID = "neighbour"
+			return append(r, ytmusic.Result{ID: "right", Title: other, Artists: band, Seconds: 204, Place: 7})
+		}, true},
+		{"the title is there with another length", "Compass Two", 203, 5, func(r []ytmusic.Result) []ytmusic.Result {
+			return append(r, ytmusic.Result{ID: "long", Title: other, Artists: band, Seconds: 300, Place: 7})
+		}, false},
 		{"it is not there", plain, 203, 5, func(r []ytmusic.Result) []ytmusic.Result { return append(r[:2:2], r[3:]...) }, false},
 	} {
 		var beside []spotify.Track
