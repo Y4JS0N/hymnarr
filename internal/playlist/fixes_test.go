@@ -749,7 +749,7 @@ func TestASiteThatRefusesHoldsUpNothing(t *testing.T) {
 	l.site.fail["y"] = upload.ErrRefused
 	for _, id := range strings.Fields("a b c d e f") {
 		x := song(id, "Song "+id)
-		x.Link = "https://one.bandcamp.com/track/" + id
+		x.Link = "https://artist-" + id + ".bandcamp.com/track/" + id
 		l.site.songs = append(l.site.songs, x)
 		l.site.fail[id] = upload.ErrSite
 	}

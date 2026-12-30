@@ -301,14 +301,17 @@ func isLocked(site string, err error) bool {
 }
 
 // site is where the song is loaded from. What has no link is looked for on YouTube.
+// On Bandcamp every artist has a host of their own, but it refuses for all.
 func (x *Song) site() string {
-	switch {
-	case x.Link == "" || onYouTube(x.Link) || x.Pick != "":
+	if x.Link == "" || onYouTube(x.Link) || x.Pick != "" {
 		return youTube
-	case strings.HasPrefix(x.Link, "https://api-v2.soundcloud.com/"):
-		return "soundcloud.com"
 	}
 	host, _, _ := strings.Cut(strings.TrimPrefix(x.Link, "https://"), "/")
+	for _, site := range []string{"bandcamp.com", "soundcloud.com"} {
+		if strings.HasSuffix(host, "."+site) {
+			return site
+		}
+	}
 	return host
 }
 
