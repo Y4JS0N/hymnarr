@@ -92,7 +92,7 @@ Then remove the HolyArrs container and start it again with your usual command pl
 
 **Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account. A Bandcamp page that leads to the artist's own website is not followed.
 
-**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.12` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
+**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.13` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
 
 **Removing the plugin does not stop the helper**; it goes on downloading. Stop it with `docker compose rm -sf hymnarr-helper` and take it out of `compose.yml`, or with `docker rm -f hymnarr-helper`. On Unraid, remove its container. Your music and playlists stay.
 

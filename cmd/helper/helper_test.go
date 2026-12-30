@@ -190,6 +190,58 @@ func started(t *testing.T) (v *server, runs *int) {
 	return v, runs
 }
 
+type dead struct{ still }
+
+func (d dead) Read(context.Context, string) (string, string, []upload.Track, error) {
+	*d.runs++
+	return "", "", nil, errors.New("cannot reach Spotify")
+}
+
+// A link that failed waits a day, but not when a person did something about it.
+func TestAPersonHasAFailedLinkReadAgain(t *testing.T) {
+	defer route.Use("")
+	v, runs := started(t)
+	v.status.Answers = map[string]string{}
+	v.Remote = dead{still{runs: runs}}
+	l := v.State.Lists[0]
+	l.Kind, l.Read = "artist", time.Now().Add(-8*24*time.Hour)
+	run := func(what string, want int) {
+		t.Helper()
+		if v.run(context.Background()); *runs != want {
+			t.Errorf("%s: read %d times, want %d", what, *runs, want)
+		}
+	}
+	if err := desk.SaveSettings(v.desk, v.start); err != nil {
+		t.Fatal(err)
+	}
+	run("first", 1)
+	run("soon after", 1)
+	if err := desk.Leave(v.desk, "aaaaaaaa", playlist.Ask{Do: desk.Sync}); err != nil {
+		t.Fatal(err)
+	}
+	if v.notes(context.Background()); !v.force {
+		t.Fatal("the sync was not asked for")
+	}
+	v.force = false // as in the run that goes on after a note ended the forced one
+	run("asked for", 2)
+	run("soon after that", 2)
+	other := v.start
+	other.Proxy = "http://127.0.0.1:1"
+	if err := desk.SaveSettings(v.desk, other); err != nil {
+		t.Fatal(err)
+	}
+	run("another proxy", 3)
+	run("the same proxy", 3)
+	for _, p := range []string{"nonsense", other.Proxy} {
+		other.Proxy = p
+		if err := desk.SaveSettings(v.desk, other); err != nil {
+			t.Fatal(err)
+		}
+		v.settings()
+	}
+	run("put right again", 4)
+}
+
 func TestLinksWaitForTheSettings(t *testing.T) {
 	defer route.Use("")
 	v, runs := started(t)

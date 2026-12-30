@@ -217,6 +217,9 @@ func (v *server) settings() bool {
 		}
 		return changed
 	}
+	if v.bad != nil || s.Proxy != v.now.Proxy {
+		v.TryAgain()
+	}
 	changed := v.bad != nil || v.status.Proxy != (s.Proxy != "") || s != v.now
 	v.bad, v.now, v.status.Proxy = nil, s, s.Proxy != ""
 	v.Limit, v.pause, v.every = s.Limit, time.Duration(s.Pause)*time.Second, time.Duration(s.Hours)*time.Hour
@@ -417,6 +420,7 @@ func (v *server) notes(ctx context.Context) (any bool) {
 			switch {
 			case a.Do == desk.Sync:
 				v.force = true
+				v.TryAgain()
 			case v.Library == nil:
 				err = errors.New("the library is not read yet; try again in a moment")
 			default:

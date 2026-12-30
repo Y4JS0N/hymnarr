@@ -777,6 +777,47 @@ func TestAListWithoutAlbumIDsIsReadAgain(t *testing.T) {
 	}
 }
 
+// A read for the album ids that fails is tried again the next day, not at every sync,
+// and a link that answers again does not wait for the rest of an album.
+func TestAFailedReadForAlbumIDsRests(t *testing.T) {
+	x := song("a", "One")
+	x.Album = "Rivers"
+	l := newLab(t, x)
+	l.site.fail["a"] = fetch.ErrNoMatch
+	l.run(t, nil)
+	first := l.State.Lists[0]
+	first.Kind = "album"
+	l.site.reads, l.site.down = 0, errors.New("gone")
+	for range 5 {
+		l.now = l.now.Add(time.Hour)
+		l.run(t, nil)
+	}
+	if l.site.reads != 1 {
+		t.Errorf("read %d times, want once", l.site.reads)
+	}
+	// The same once its rest is over.
+	l.now = l.now.Add(40 * 24 * time.Hour)
+	for range 5 {
+		first.Songs[0].Next = l.now.Add(24 * time.Hour)
+		l.now = l.now.Add(time.Hour)
+		l.run(t, nil)
+	}
+	if l.site.reads != 2 {
+		t.Errorf("after its rest: read %d times, want twice", l.site.reads)
+	}
+	l.TryAgain()
+	l.run(t, nil)
+	if l.site.reads != 3 {
+		t.Errorf("a person asked: read %d times, want 3", l.site.reads)
+	}
+	l.site.down, l.site.songs[0].AlbumID = nil, "id"
+	l.now = l.now.Add(20 * time.Hour)
+	l.run(t, nil)
+	if id := first.Songs[0].AlbumID; l.site.reads != 4 || id != "id" || first.Error != "" {
+		t.Errorf("the next day: read %d times, album %q, error %q", l.site.reads, id, first.Error)
+	}
+}
+
 type halfDead struct {
 	artist
 	artists int
