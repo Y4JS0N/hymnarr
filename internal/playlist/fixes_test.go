@@ -759,6 +759,22 @@ func TestASiteThatRefusesHoldsUpNothing(t *testing.T) {
 	}
 }
 
+// The page of an artist can be broken while all others are fine.
+func TestBrokenPagesDoNotHoldUpOtherArtists(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f g") {
+		x := song(id, "Song "+id)
+		x.Link = "https://artist-" + id + ".bandcamp.com/track/" + id
+		l.site.songs = append(l.site.songs, x)
+		if id < "f" {
+			l.site.fail[id] = errors.New("this page sends its visitors elsewhere")
+		}
+	}
+	if asked, c := l.run(t, nil); asked != "a b c d e f g" || c.Got != 2 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
 func TestAListThatIsRefusedSaysSo(t *testing.T) {
 	l := newLab(t)
 	l.site.down = fmt.Errorf("cannot read the link: %w", upload.ErrSite)
