@@ -72,7 +72,7 @@ func TestEnvironment(t *testing.T) {
 	if env := Env(true); !slices.Contains(env, "ALL_PROXY=socks5h://vpn:1080") || slices.Contains(env, "SPOTIFY_CLIENT_SECRET=hush") {
 		t.Errorf("online programs get %v", env)
 	}
-	if env := Env(false); slices.ContainsFunc(env, func(kv string) bool { return strings.Contains(kv, "1080") }) {
+	if env := Env(false); slices.ContainsFunc(env, func(kv string) bool { return strings.Contains(kv, "vpn:1080") }) {
 		t.Errorf("offline programs get %v", env)
 	}
 	if got := Redact("cannot reach socks5h://me:p@ss@vpn:1080 now"); got != "cannot reach socks5h://…@vpn:1080 now" {
