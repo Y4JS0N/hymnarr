@@ -152,7 +152,7 @@ func (g *Getter) tag(ctx context.Context, job map[string]any) error {
 	if err != nil {
 		return err
 	}
-	_, err = runWith(ctx, bytes.NewReader(b), "python3", g.Tagger)
+	_, _, err = runWith(ctx, bytes.NewReader(b), "python3", g.Tagger)
 	return err
 }
 
@@ -281,10 +281,12 @@ func FileName(s string) string {
 }
 
 func run(ctx context.Context, name string, args ...string) (string, error) {
-	return runWith(ctx, nil, name, args...)
+	out, _, err := runWith(ctx, nil, name, args...)
+	return out, err
 }
 
-func runWith(ctx context.Context, in io.Reader, name string, args ...string) (string, error) {
+// runWith returns what the program wrote to each of its two outputs.
+func runWith(ctx context.Context, in io.Reader, name string, args ...string) (said, also string, err error) {
 	online, most := name == "yt-dlp", child.Offline
 	if online {
 		most = child.Online
@@ -296,14 +298,14 @@ func runWith(ctx context.Context, in io.Reader, name string, args ...string) (st
 	cmd.Stdin, cmd.Stderr = in, &stderr
 	out, err := cmd.Output()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "", fmt.Errorf("%s took too long", name)
+		return "", "", fmt.Errorf("%s took too long", name)
 	} else if err != nil {
 		if last := upload.Fault(stderr.String()); last != "" {
-			return "", fmt.Errorf("%s: %s", name, route.Redact(last))
+			return "", "", fmt.Errorf("%s: %s", name, route.Redact(last))
 		}
-		return "", fmt.Errorf("%s: %w", name, err)
+		return "", "", fmt.Errorf("%s: %w", name, err)
 	}
-	return string(out) + stderr.String(), nil
+	return string(out), stderr.String(), nil
 }
 
 func duration(ctx context.Context, file string) (float64, error) {
@@ -318,7 +320,7 @@ var loudness = regexp.MustCompile(`I:\s+(-?[\d.]+) LUFS`)
 
 // gain is how far the song is from -23 LUFS, the level Opus tags refer to.
 func gain(ctx context.Context, file string) (float64, error) {
-	out, err := run(ctx, "ffmpeg", "-nostdin", "-hide_banner", "-i", file, "-map", "0:a:0", "-af", "ebur128=framelog=quiet", "-f", "null", "-")
+	_, out, err := runWith(ctx, nil, "ffmpeg", "-nostdin", "-hide_banner", "-i", file, "-map", "0:a:0", "-af", "ebur128=framelog=quiet", "-f", "null", "-")
 	if err != nil {
 		return 0, err
 	}

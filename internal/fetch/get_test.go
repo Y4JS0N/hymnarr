@@ -101,3 +101,15 @@ exit 1
 		t.Errorf("list: %v", err)
 	}
 }
+
+// ffprobe warns about files that play well.
+func TestWarningsAreNoLength(t *testing.T) {
+	workshop(t)
+	stub, _ := exec.LookPath("ffprobe")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho '[ogg] bad packet' >&2\necho 10\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := duration(context.Background(), "x"); err != nil || d != 10 {
+		t.Errorf("%v %v", d, err)
+	}
+}

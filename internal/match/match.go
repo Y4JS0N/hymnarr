@@ -128,7 +128,11 @@ func Prepare(s Song) Prepared {
 			p.title = tail
 		}
 	}
-	p.names, p.line, p.called = read(s.Artists...), read(s.Title), read(p.title.called)
+	var names []string
+	for _, a := range s.Artists {
+		names = append(names, withoutTopic(a))
+	}
+	p.names, p.line, p.called = read(names...), read(s.Title), read(p.title.called)
 	return p
 }
 
@@ -159,8 +163,7 @@ func (want *Prepared) score(have *Prepared) float64 {
 	if artist < 0.5 {
 		return 0.4 * artist
 	}
-	w := want.title
-	h, title := want.reading(have, off)
+	w, h, title := want.reading(have, off)
 	// "Song (Lyric Video) made for the cinema": the same artist, the same length
 	// to the second and the whole name in front leave no doubt.
 	if artist >= 0.95 && off <= 2 && begins(h, w) {
@@ -376,17 +379,17 @@ func otherNote(w, h *parsed, off float64) bool {
 	return w.kind != h.kind && ratio(w.note, h.note) < 0.6
 }
 
-// reading compares the titles and returns the reading of have that fits best.
+// reading compares the titles and returns the readings of both that fit best.
 // YouTube uploads often read "Artist - Title".
-func (want *Prepared) reading(have *Prepared, off float64) (*parsed, float64) {
-	w, h := want.title, have.title
+func (want *Prepared) reading(have *Prepared, off float64) (w, h *parsed, title float64) {
+	w, h = want.title, have.title
 	if want.raw == "" || have.raw == "" {
-		return h, 0
+		return w, h, 0
 	}
 	if want.raw == have.raw {
-		return w, 1 // also when only one of them knows that "with X" is a guest
+		return w, w, 1 // also when only one of them knows that "with X" is a guest
 	}
-	title := titleScore(w, h, off)
+	title = titleScore(w, h, off)
 	for _, f := range want.artists {
 		if f == "" {
 			continue
@@ -410,7 +413,13 @@ func (want *Prepared) reading(have *Prepared, off float64) (*parsed, float64) {
 			h, title = &cut, 1
 		}
 	}
-	return h, title
+	// "Billy - Piano Man" by Billy is a song and no piano version of "Billy".
+	if t := want.tail; t != nil && t != w && slices.Contains(want.pieces, want.head) {
+		if s := titleScore(t, have.title, off); s > title {
+			return t, have.title, s
+		}
+	}
+	return w, h, title
 }
 
 // Near says how much sense it makes to ask a person whether have is the wanted
@@ -418,9 +427,8 @@ func (want *Prepared) reading(have *Prepared, off float64) (*parsed, float64) {
 // lead: a stranger's upload of the song is worth a question, another song of
 // the same artist is not.
 func (want Prepared) Near(have Prepared) float64 {
-	w := want.title
 	off := gap(&want, &have)
-	h, title := want.reading(&have, 0) // what looks like a typo is worth asking about
+	w, h, title := want.reading(&have, 0) // what looks like a typo is worth asking about
 	artist, _ := artistScore(&want, &have)
 	if off <= 2 && min(len(w.name), len(h.name)) >= 5 && w.number == h.number &&
 		(strings.HasPrefix(h.name, w.name) || strings.HasPrefix(w.name, h.name)) {
@@ -450,8 +458,7 @@ func (want Prepared) Sibling(have Prepared) bool {
 // is by the same artist, and neither the version nor a number such as that in
 // "Part 2" speaks against it. Alike is how much the names have in common.
 func (want Prepared) SameVersion(have Prepared) (alike float64, ok bool) {
-	w := want.title
-	h, _ := want.reading(&have, 0)
+	w, h, _ := want.reading(&have, 0)
 	artist, _ := artistScore(&want, &have)
 	ok = artist >= 0.9 && w.number == h.number && slices.Equal(want.made(&have, true), have.made(&want, false)) &&
 		slices.Equal(w.versions, h.versions) && !otherNote(w, h, 0)

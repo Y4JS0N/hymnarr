@@ -144,8 +144,18 @@ func (c *Client) Read(ctx context.Context, raw string) (List, error) {
 			return List{}, err
 		}
 		l.Name = a.Name
-		err := pages(ctx, c, "/albums/"+id+"/tracks?limit=50", func(t track) { l.add(t, &a) })
-		return l, err
+		var songs []track
+		if err := pages(ctx, c, "/albums/"+id+"/tracks?limit=50", func(t track) { songs = append(songs, t) }); err != nil {
+			return List{}, err
+		}
+		// The album is good without the ISRCs too.
+		if err := c.complete(ctx, songs); err != nil && ctx.Err() != nil {
+			return List{}, err
+		}
+		for _, t := range songs {
+			l.add(t, &a)
+		}
+		return l, nil
 	case "artist":
 		return c.artist(ctx, id)
 	}
@@ -302,8 +312,15 @@ func (c *Client) auth(ctx context.Context) (string, error) {
 		Token string `json:"access_token"`
 		In    int    `json:"expires_in"`
 	}
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&t) != nil || t.Token == "" {
+	switch res.StatusCode {
+	case 200:
+	case 400, 401, 403:
 		return "", errors.New("Spotify refused the client ID and secret")
+	default:
+		return "", fmt.Errorf("Spotify answered %d", res.StatusCode)
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&t) != nil || t.Token == "" {
+		return "", errors.New("Spotify's answer broke off")
 	}
 	c.token, c.expires = t.Token, time.Now().Add(time.Duration(t.In-60)*time.Second)
 	return c.token, nil

@@ -178,7 +178,7 @@ func (v *server) between(ctx context.Context, doing string) bool {
 	v.status.Doing = doing
 	loading := strings.HasPrefix(doing, "get ")
 	for first := true; ; first = false {
-		changed := v.settings()
+		changed := v.moved()
 		if v.notes(ctx) || changed || first || time.Since(v.status.Alive) > beat {
 			v.publish()
 		}
@@ -194,6 +194,16 @@ func (v *server) between(ctx context.Context, doing string) bool {
 		v.got = time.Now()
 	}
 	return false
+}
+
+// moved reads the settings. Another way to the internet is worth another try.
+func (v *server) moved() (changed bool) {
+	proxy, bad := v.now.Proxy, v.bad != nil
+	changed = v.settings()
+	if v.now.Proxy != proxy || bad != (v.bad != nil) {
+		v.refused, v.again = time.Time{}, true
+	}
+	return changed
 }
 
 // settings takes over what the owner chose and says whether it changed.
@@ -385,14 +395,10 @@ func (v *server) wait(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		proxy, bad, every := v.now.Proxy, v.bad != nil, v.every
-		changed := v.settings()
+		every := v.every
+		changed := v.moved()
 		if v.every != every && v.status.Error == "" && !v.status.Refused && !v.status.Last.IsZero() {
 			v.status.Next = v.status.Last.Add(v.every)
-		}
-		if v.now.Proxy != proxy || bad != (v.bad != nil) {
-			// Another way to the internet is worth another try.
-			v.refused, v.again = time.Time{}, true
 		}
 		if changed && v.bad != nil {
 			v.status.Error = v.bad.Error()

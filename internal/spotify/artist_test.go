@@ -299,3 +299,29 @@ func TestAlbum(t *testing.T) {
 		t.Errorf("without an id: %v %v", got, err)
 	}
 }
+
+func TestAlbumLinksHaveCodes(t *testing.T) {
+	const link = "https://open.spotify.com/album/0123456789ab"
+	s := &shop{answer: map[string]string{
+		"/albums/0123456789ab":                          `{"id":"0123456789ab","name":"Rivers"}`,
+		"/albums/0123456789ab/tracks?limit=50&offset=0": `{"total":2,"items":[` + plainSong("a", "One", 200) + `,` + plainSong("b", "Two", 200) + `]}`,
+	}}
+	l, err := s.client(t).Read(context.Background(), link)
+	if err != nil || len(l.Tracks) != 2 || l.Tracks[0].ISRC != "a" || l.Tracks[1].ISRC != "b" {
+		t.Errorf("%+v %v", l, err)
+	}
+	s.code = map[string]int{"/tracks": http.StatusForbidden, "/tracks/a": http.StatusForbidden, "/tracks/b": http.StatusForbidden}
+	if l, err := s.client(t).Read(context.Background(), link); err != nil || ids(l) != "a b" {
+		t.Errorf("without the codes: %+v %v", l, err)
+	}
+}
+
+func TestOnlyARefusalBlamesTheKey(t *testing.T) {
+	for code, blamed := range map[int]bool{400: true, 401: true, 403: true, 500: false, 503: false} {
+		s := &shop{code: map[string]int{"/token": code}}
+		_, err := s.client(t).Read(context.Background(), band)
+		if err == nil || strings.Contains(err.Error(), "client ID") != blamed {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+}

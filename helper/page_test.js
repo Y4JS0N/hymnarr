@@ -9,14 +9,19 @@ class Node {
   constructor(tag) { Object.assign(this, { tag, children: [], heard: {}, attributes: {}, dataset: {}, className: '', hidden: false, disabled: false, value: '', own: '' }); }
   append(...c) { this.children.push(...c); for (const x of c) if (x.src) x.onload?.(); }
   replaceChildren(...c) { this.own = ''; this.children = c; }
-  remove() {} focus() {} select() {} setSelectionRange() {}
+  remove() {} focus() { this.top.activeElement = this; } select() {} setSelectionRange() {}
   setAttribute(k, v) { this.attributes[k] = v; }
   removeAttribute(k) { delete this.attributes[k]; }
   addEventListener(k, f) { this.heard[k] = f; }
-  contains() { return false; }
+  contains(x) { return this.all.includes(x); }
   get classList() { return { toggle() {} }; }
   get all() { return this.children.flatMap((c) => c instanceof Node ? [c, ...c.all] : []); }
-  querySelector(s) { return this.all.find((e) => s.startsWith('.') ? e.className.split(' ').includes(s.slice(1)) : false) || null; }
+  get tagName() { return this.tag.toUpperCase(); }
+  // It knows ".name" and ".name tag".
+  querySelector(s) {
+    const [name, tag] = s.slice(1).split(' '), e = this.all.find((e) => e.className.split(' ').includes(name));
+    return (tag ? e?.all.find((x) => x.tag === tag) : e) || null;
+  }
   get textContent() { return this.own + this.children.map((c) => c instanceof Node ? c.textContent : String(c)).join('\n'); }
   set textContent(t) { this.children = []; this.own = String(t); }
 }
@@ -31,8 +36,9 @@ function start(language) {
   };
   const run = new Function('document', 'navigator', 'location', 'parent', 'addEventListener', 'setTimeout', 'clearTimeout',
     `${read('words.js')}\n${read('app.js')}\nreturn { page, W, WORDS, LANG };`);
+  Node.prototype.top = document;
   const app = run(document, { languages: [language] }, { search: '' }, {}, () => {}, () => 0, () => {});
-  return { ...app, ids, wanted };
+  return { ...app, ids, wanted, document };
 }
 
 const now = new Date().toISOString();
@@ -58,7 +64,7 @@ const same = (a, b, at) => {
 same(WORDS.en, WORDS.de, 'words');
 
 for (const language of ['en', 'de']) {
-  const { page, W, LANG, ids, wanted } = start(language);
+  const { page, W, LANG, ids, wanted, document } = start(language);
   check(LANG === language, `${language} was asked for, but it speaks ${LANG}`);
   for (const e of wanted) check(typeof W[e.dataset.word] === 'string', `index.html wants the word ${e.dataset.word}`);
   page.show(structuredClone(status));
@@ -80,6 +86,26 @@ for (const language of ['en', 'de']) {
   check(fine('missing').includes('offline'), `${language}: a failed song does not say why`);
   press(W.retry);
   check(!fine('after retry').includes('offline'), `${language}: the old error stays after a retry`);
+  // A form stays while someone types, and goes once it is sent with Enter.
+  press(W.own);
+  const field = document.activeElement, form = ids.view.querySelector('.edit');
+  check(field && form, `${language}: no form opens`);
+  page.show(structuredClone(status));
+  check(ids.view.querySelector('.edit') === form, `${language}: the form is drawn anew while someone types`);
+  field.value = 'https://youtu.be/aaaaaaaaaaa';
+  form.heard.submit({ preventDefault() {} });
+  const took = { ...status, answers: new Proxy({}, { has: () => true, get: () => '' }) };
+  page.show(took); // the helper took it
+  check(!ids.view.querySelector('.edit'), `${language}: the form stays after Enter`);
+  // The answer to one form leaves the next one alone.
+  const opens = () => ids.view.all.filter((e) => e.tag === 'button' && e.textContent === W.own);
+  opens()[0].heard.click();
+  ids.view.querySelector('.edit').heard.submit({ preventDefault() {} });
+  opens().at(-1).heard.click();
+  const next = ids.view.querySelector('.edit');
+  page.show(took);
+  check(next && ids.view.querySelector('.edit') === next, `${language}: another form closes while someone types`);
+  ids.view.all.find((e) => e.tag === 'button' && e.textContent === W.cancel).heard.click();
   for (const t of ['no folder', 'silent', 'unsaved', 'other']) { page.trouble(t); check(ids.alarm.textContent, `${language}: nothing about "${t}"`); fine(t); }
 }
 if (bad) Deno.exit(1);

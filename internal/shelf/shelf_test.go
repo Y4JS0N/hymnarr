@@ -41,6 +41,7 @@ func TestPut(t *testing.T) {
 		{"a bin of the same name", "#recycle/Singles/A.mp3", spotify.Track{Title: "Song", Artists: []string{"Recycle"}}, "Recycle/Singles/Song.opus"},
 		{"the name of a bin", "", spotify.Track{Title: "Song", Artists: []string{"#Recycle"}, Album: "@eaDir"}, "_#Recycle/_@eaDir/Song.opus"},
 		{"signs of an artist", "", spotify.Track{Title: "Song", Artists: []string{"$NOT"}, Album: "#1"}, "$NOT/#1/Song.opus"},
+		{"singles in small letters", "Band/singles/A.mp3", spotify.Track{Title: "Song", Artists: []string{"Band"}}, "Band/singles/Song.opus"},
 		{"name taken", "Band/Singles/Song.opus", spotify.Track{Title: "Song", Artists: []string{"Band"}}, "Band/Singles/Song (2).opus"},
 		{"signs in names", "", spotify.Track{Title: "What? A/B", Artists: []string{"../AC/DC"}, Album: "..", Date: "2020", Number: 1}, "_._AC_DC/_ (2020)/01 What_ A_B.opus"},
 		{"long names", "", spotify.Track{Title: long, Artists: []string{long}, Album: long, Date: "2020"}, strings.Repeat("ü", 90) + "/" + strings.Repeat("ü", 80) + " (2020)/" + strings.Repeat("ü", 80) + ".opus"},
@@ -307,5 +308,22 @@ func TestMoveTakesNothingFromOutside(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(other, "Singles", "One.opus")); err != nil {
 		t.Error(err)
+	}
+}
+
+// The old file can vanish while its new copy is written, which then gets its place.
+func TestMoveToThePlaceOfAVanishedFile(t *testing.T) {
+	const at = "Band/Singles/One.opus"
+	s := &Shelf{Root: t.TempDir(), Inbox: t.TempDir()}
+	write(t, filepath.Join(s.Root, at), "old")
+	write(t, filepath.Join(s.Root, "Other.opus"), "other")
+	lib := library.New([]library.File{{Path: at}, {Path: "Other.opus"}})
+	to := upload.Track{Track: spotify.Track{Title: "One", Artists: []string{"Band", "Guest"}}}
+	got, err := s.Move(at, to, lib, func(string) error { return os.Remove(filepath.Join(s.Root, at)) })
+	if err != nil || got != at || !lib.Has(at) {
+		t.Fatalf("%q %v", got, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.Root, at)); string(b) != "old" {
+		t.Errorf("the song holds %q", b)
 	}
 }

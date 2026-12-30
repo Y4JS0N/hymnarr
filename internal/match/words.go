@@ -105,6 +105,9 @@ var inNote = phrases(
 	[2]string{`^\s*` + form + `\s+(del|do)\s+disco\s*$`, "album version"},
 	[2]string{`\b(original|kurz|neu|studio|club|film)-?fassung\b|\b(original|kurz|studio|club|film)version\b`, "$1$2 version"},
 	[2]string{`\b(versione|versao|fassung)\b`, "version"},
+	[2]string{`\bver\.(\s|$)`, "version$1"},
+	// Without the dot it is Spanish for "see".
+	[2]string{`\b(japanese|korean|chinese|english|spanish|album|single|short|full|tv)\s+ver\s*$`, "$1 version"},
 	[2]string{`^\s*((tema|musica|cancion|extrait|tire|titelsong)\s+)?(de|del|do|da|du|dal|dalla|aus\s+de[mr])\s+(la\s+)?(pelicula|filme?|novela|telenovela|serie|musical)\b`, "from the movie"},
 	[2]string{`^\s*(banda\s+sonora|bso|trilha\s+sonora|bande\s+originale|colonna\s+sonora)\b`, "from the soundtrack"},
 	[2]string{`^\s*(` + official + `\s+` + film + `|` + film + `\s+` + official + `|video\s*(clip[es]?|musical)|musikvideo|` +

@@ -120,15 +120,13 @@ func (c *Client) complete(ctx context.Context, songs []track) error {
 		}
 	}
 	c.mu.Unlock()
-	if err := c.learn(ctx, ids); err != nil {
-		return err
-	}
+	err := c.learn(ctx, ids)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i := range songs {
 		songs[i].External.ISRC = c.codes[songs[i].ID]
 	}
-	return nil
+	return err
 }
 
 // learn asks for the ISRCs of songs.

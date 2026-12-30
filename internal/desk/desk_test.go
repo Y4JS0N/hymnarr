@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +69,9 @@ func TestDescribe(t *testing.T) {
 		{Title: "Two", Songs: []*playlist.Song{x("new", "here", 9), x("wait", "", 0)}},
 		{Title: "Off", Off: true, Songs: []*playlist.Song{x("off", "", 0), x("had", "here", 9), x("old", "gone", 0), x("back", "gone", 0)}},
 	}}
+	left := x("left", "failed", 0)
+	left.Left = true
+	st.Lists[0].Songs = append(st.Lists[0].Songs, left)
 	var s Status
 	s.Describe(st)
 	if len(s.Lists) != 2 || s.Lists[0].Here != 3 || s.Lists[0].Gone != 1 {
@@ -78,6 +82,14 @@ func TestDescribe(t *testing.T) {
 	}
 	if len(s.Filed) != 2 || s.Filed[0].ID != "new" || s.Filed[1].Doubt == "" || s.Filed[0].Doubt != "" {
 		t.Errorf("filed %+v", s.Filed)
+	}
+	// It is shown again as soon as another list or a person wants it.
+	left.Soon = true
+	if s = (Status{}); true {
+		s.Describe(st)
+	}
+	if !slices.ContainsFunc(s.Songs, func(v Song) bool { return v.ID == "left" }) {
+		t.Errorf("nobody sees the song they asked for: %+v", s.Songs)
 	}
 }
 

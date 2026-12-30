@@ -246,7 +246,7 @@ function nameForm(x) {
   return el('form', {
     className: 'edit', onsubmit: (e) => {
       e.preventDefault();
-      send({ do: 'name', song: x.id, title: title.value, artists: artists.value.split(',').map((a) => a.trim()).filter(Boolean) }, { after: () => { editing = null; } });
+      send({ do: 'name', song: x.id, title: title.value, artists: artists.value.split(',').map((a) => a.trim()).filter(Boolean) }, { after: closing() });
     },
   }, el('label', {}, W.songTitle, title), el('label', {}, W.artists, artists), formActs(x));
 }
@@ -256,9 +256,16 @@ function linkForm(x) {
   return el('form', {
     className: 'edit', onsubmit: (e) => {
       e.preventDefault();
-      send({ do: 'pick', song: x.id, link: link.value.trim() }, { after: () => { editing = null; } });
+      send({ do: 'pick', song: x.id, link: link.value.trim() }, { after: closing() });
     },
   }, el('label', { style: 'grid-column: 1 / -1' }, W.ownLabel, link), formActs(x));
+}
+
+// closing closes the form that is open now, once its answer is there. By then the
+// person may be typing in another one.
+function closing() {
+  const sent = editing;
+  return () => { if (editing === sent) editing = null; };
 }
 
 const formActs = (x) => el('div', { className: 'acts' },
@@ -393,7 +400,7 @@ function draw(asked = false) {
   }, W[id], count ? el('span', { className: 'count' }, String(count)) : null)));
   $('view').setAttribute('aria-labelledby', `tab-${tab}`);
   const typing = $('view').contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement : null;
-  if (!asked && typing && typing.id !== 'find') return;
+  if (!asked && editing && typing && typing.id !== 'find') return;
   const caret = typing?.id === 'find' ? typing.selectionStart : null;
   $('view').replaceChildren(...v[tab].rows().flat());
   if (caret !== null && $('find')) { $('find').focus(); $('find').setSelectionRange(caret, caret); }
