@@ -217,7 +217,7 @@ func (v *server) settings() bool {
 		}
 		return changed
 	}
-	if s.Proxy != v.now.Proxy {
+	if v.bad != nil || s.Proxy != v.now.Proxy {
 		v.TryAgain()
 	}
 	changed := v.bad != nil || v.status.Proxy != (s.Proxy != "") || s != v.now

@@ -232,6 +232,14 @@ func TestAPersonHasAFailedLinkReadAgain(t *testing.T) {
 	}
 	run("another proxy", 3)
 	run("the same proxy", 3)
+	for _, p := range []string{"nonsense", other.Proxy} {
+		other.Proxy = p
+		if err := desk.SaveSettings(v.desk, other); err != nil {
+			t.Fatal(err)
+		}
+		v.settings()
+	}
+	run("put right again", 4)
 }
 
 func TestLinksWaitForTheSettings(t *testing.T) {
