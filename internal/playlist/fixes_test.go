@@ -787,7 +787,7 @@ func TestAFailedReadForAlbumIDsRests(t *testing.T) {
 	l.run(t, nil)
 	first := l.State.Lists[0]
 	first.Kind = "album"
-	l.site.reads, l.site.down = 0, errors.New("gone")
+	l.site.reads, l.site.down, l.Fresh = 0, errors.New("gone"), time.Minute
 	for range 5 {
 		l.now = l.now.Add(time.Hour)
 		l.run(t, nil)
@@ -795,10 +795,26 @@ func TestAFailedReadForAlbumIDsRests(t *testing.T) {
 	if l.site.reads != 1 {
 		t.Errorf("read %d times, want once", l.site.reads)
 	}
-	l.site.down, l.site.songs[0].AlbumID = nil, "id"
-	l.now = l.now.Add(19 * time.Hour)
+	// The same once its rest is over.
+	l.now = l.now.Add(40 * 24 * time.Hour)
+	for range 5 {
+		first.Songs[0].Next = l.now.Add(24 * time.Hour)
+		l.now = l.now.Add(time.Hour)
+		l.run(t, nil)
+	}
+	if l.site.reads != 2 {
+		t.Errorf("after its rest: read %d times, want twice", l.site.reads)
+	}
+	l.Fresh = 0
 	l.run(t, nil)
-	if id := first.Songs[0].AlbumID; l.site.reads != 2 || id != "id" || first.Error != "" {
+	if l.site.reads != 3 {
+		t.Errorf("a person asked: read %d times, want 3", l.site.reads)
+	}
+	l.Fresh = time.Minute
+	l.site.down, l.site.songs[0].AlbumID = nil, "id"
+	l.now = l.now.Add(20 * time.Hour)
+	l.run(t, nil)
+	if id := first.Songs[0].AlbumID; l.site.reads != 4 || id != "id" || first.Error != "" {
 		t.Errorf("the next day: read %d times, album %q, error %q", l.site.reads, id, first.Error)
 	}
 }

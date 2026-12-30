@@ -132,7 +132,7 @@ type Syncer struct {
 	Dry     bool // decide everything, download nothing
 	Limit   int  // the most downloads in one run; 0 means no limit
 	Inbox   string
-	Fresh   time.Duration           // a playlist read this short a time ago is not read again
+	Fresh   time.Duration           // a playlist read this short a time ago is not read again, 0 when a person asks
 	Hold    error                   // when set, nothing is downloaded, for this reason
 	Between func(doing string) bool // called before each step; true ends the run early
 	Shelf   *shelf.Shelf            // files downloads in the library; without it they stay in the inbox
@@ -196,7 +196,7 @@ func (l *List) old() bool {
 	})
 }
 
-// justTried leaves room for a daily sync that starts a little earlier than the last.
+// justTried says whether a read failed less than about a day ago. It leaves room for a daily sync that starts a little earlier than the last.
 func (s *Syncer) justTried(l *List) bool {
 	since := s.Now().Sub(l.Tried)
 	return since >= 0 && since < 20*time.Hour
@@ -221,9 +221,13 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 		if l.Off { // dropped a moment ago
 			continue
 		}
+		// Without Fresh a person asked for this sync, so it is tried right away.
+		if s.Fresh > 0 && rests(l.Kind) > 0 && s.justTried(l) {
+			continue
+		}
 		// Below zero the clock was set back since, and nothing would be read
 		// until it caught up.
-		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) && (!l.old() || s.justTried(l)) || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
+		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) && !l.old() || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
 			continue
 		}
 		if id := upload.Single(src.Link); id != "" {
