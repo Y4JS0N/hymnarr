@@ -235,13 +235,17 @@ func placed(t spotify.Track) match.Placed {
 
 // recorded is the last look before a download: the library may have the
 // recording under names and a code Spotify does not know. Without an answer the
-// song counts as missing, as MusicBrainz knows far from all songs.
+// song counts as missing, as MusicBrainz knows far from all songs, unless it was
+// known before.
 func (s *Syncer) recorded(x *Song) bool {
 	want := x.names()
 	if s.Recording == nil || x.Link != "" || x.Pick != "" || want == nil {
 		return false
 	}
 	r, err := s.ask(x, *want)
+	if err != nil && x.Known != nil {
+		return s.same(x, want, x.Known.ID)
+	}
 	if err != nil || r.ID == "" {
 		return false
 	}

@@ -114,9 +114,11 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 	x.Soon = again || x.Soon && a.Do != Skip
 	for i, y := range same {
 		y.become(&x)
-		// Only the best of them bring a song back, or it would still come for a
+		// Only the best of them keep the wish, or the song would still come for a
 		// dropped link when the list that has it is dropped too.
-		y.Want = x.Want && i < count
+		if i >= count {
+			y.Want, y.Soon, y.Pick = false, false, ""
+		}
 	}
 	return again, s.Save()
 }
@@ -142,9 +144,9 @@ func (s *Syncer) source(a Ask) (bool, error) {
 			l.Off = true
 			for _, x := range l.Songs { // what was asked back and has not come is removed again
 				if x.Want && x.State != Here && x.State != Got {
-					x.State, x.Error, x.Offer, x.Next, x.Soon, x.Pick = Gone, "", nil, time.Time{}, false, ""
+					x.State, x.Error, x.Offer, x.Next = Gone, "", nil, time.Time{}
 				}
-				x.Want = false
+				x.Want, x.Soon, x.Pick = false, false, ""
 			}
 			return false, s.Save()
 		}

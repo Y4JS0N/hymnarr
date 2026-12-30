@@ -333,6 +333,54 @@ func TestTheRecordingIsNotForgotten(t *testing.T) {
 	}
 }
 
+func TestASharedDownloadIsSettledWithoutMusicBrainz(t *testing.T) {
+	for _, filed := range []bool{false, true} {
+		l := newLab(t, song("a", "Reka"), song("b", "Река"))
+		l.brainz(brainz.Recording{ID: "rec"}, nil)
+		l.run(t, nil)
+		if err := os.Remove(filepath.Join(l.Inbox, "Reka.opus")); err != nil {
+			t.Fatal(err)
+		}
+		want := Gone
+		if filed {
+			want = Here
+			l.Library = library.New([]library.File{file("Band/Reka.opus", "Reka")})
+		}
+		l.brainz(brainz.Recording{}, brainz.ErrAway)
+		if asked, _ := l.run(t, nil); asked != "" || l.states("a")+l.states("b") != want+want {
+			t.Errorf("filed %v: asked for %q, they are %q and %q", filed, asked, l.states("a"), l.states("b"))
+		}
+	}
+}
+
+// The link is dropped before or after the person picks an upload.
+func TestAPickIsNotKeptByADroppedLink(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		l, _, run := twoLists(t, []upload.Track{song("a", "One")}, []upload.Track{song("a", "One")})
+		l.site.fail["a"] = fetch.ErrNoMatch
+		run()
+		delete(l.site.fail, "a")
+		if before {
+			l.do(t, Ask{Do: Drop, Link: listB}, false)
+		}
+		l.do(t, Ask{Do: Pick, Song: "a", Link: "https://youtu.be/aaaaaaaaaaa"}, true)
+		if !before {
+			l.do(t, Ask{Do: Drop, Link: listB}, false)
+		}
+		if asked := run(); asked != "a" {
+			t.Fatalf("asked for %q", asked)
+		}
+		if err := os.Remove(filepath.Join(l.Inbox, "One.opus")); err != nil {
+			t.Fatal(err)
+		}
+		run()
+		l.do(t, Ask{Do: Add, Link: listB}, true)
+		if asked := run(); asked != "" || l.states("a") != "gone gone" {
+			t.Errorf("dropped before %v: asked for %q, it is %q", before, asked, l.states("a"))
+		}
+	}
+}
+
 func TestAMovedFileIsFoundForBothIds(t *testing.T) {
 	l := newLab(t, song("a", "Swan Lake"), song("b", "Swan Lake"))
 	at := func(path string) {
