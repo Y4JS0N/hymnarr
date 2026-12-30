@@ -737,14 +737,41 @@ func TestASiteThatRefusesHoldsUpNothing(t *testing.T) {
 	l := newLab(t, songs...)
 	l.Limit = 2
 	l.site.fail["a"], l.site.fail["b"] = upload.ErrSite, upload.ErrSite
-	l.run(t, nil)
+	if asked, c := l.run(t, nil); asked != "a b c d" || c.Got != 2 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
 	if x := l.first(); x.State != Failed || x.Error != upload.ErrSite.Error() || x.Next.IsZero() {
 		t.Errorf("%+v", x)
 	}
-	l.site.asked = nil
-	l.now = l.now.Add(3 * time.Hour)
-	if asked, c := l.run(t, nil); asked != "c d" || c.Got != 2 {
-		t.Errorf("then asked for %q: %+v", asked, c)
+	// Nor does YouTube, and a site is left alone after some refusals.
+	l = newLab(t, song("y", "Yes"))
+	l.Limit = 1
+	l.site.fail["y"] = upload.ErrRefused
+	for _, id := range strings.Fields("a b c d e f") {
+		x := song(id, "Song "+id)
+		x.Link = "https://artist-" + id + ".bandcamp.com/track/" + id
+		l.site.songs = append(l.site.songs, x)
+		l.site.fail[id] = upload.ErrSite
+	}
+	l.site.songs = append(l.site.songs, sounds("s"))
+	if asked, c := l.run(t, upload.ErrRefused); asked != "y a b c d e s" || c.Got != 1 {
+		t.Errorf("asked for %q: %+v", asked, c)
+	}
+}
+
+// The page of an artist can be broken while all others are fine.
+func TestBrokenPagesDoNotHoldUpOtherArtists(t *testing.T) {
+	l := newLab(t)
+	for _, id := range strings.Fields("a b c d e f g") {
+		x := song(id, "Song "+id)
+		x.Link = "https://artist-" + id + ".bandcamp.com/track/" + id
+		l.site.songs = append(l.site.songs, x)
+		if id < "f" {
+			l.site.fail[id] = errors.New("this page sends its visitors elsewhere")
+		}
+	}
+	if asked, c := l.run(t, nil); asked != "a b c d e f g" || c.Got != 2 {
+		t.Errorf("asked for %q: %+v", asked, c)
 	}
 }
 

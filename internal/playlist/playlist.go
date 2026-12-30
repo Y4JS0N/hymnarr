@@ -312,6 +312,15 @@ func (x *Song) site() string {
 	return host
 }
 
+// refuser is who refuses the songs of a site. On Bandcamp every artist has a
+// site of their own: one can be broken alone, but a refusal is for all.
+func refuser(site string) string {
+	if strings.HasSuffix(site, ".bandcamp.com") {
+		return "bandcamp.com"
+	}
+	return site
+}
+
 func onYouTube(link string) bool { return strings.HasPrefix(link, "https://www.youtube.com/") }
 
 func (s *Syncer) list(src Source) *List {
@@ -411,7 +420,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 	shut := map[*List]bool{}                     // lists with uploads for a closed folder
 	others := errors.Is(stop, upload.ErrRefused) // only YouTube refuses
 	open := func(x *Song) bool {
-		return bad[x.site()] < inARow && (stop == nil || others && x.site() != youTube)
+		return bad[x.site()] < inARow && bad[refuser(x.site())] < inARow && (stop == nil || others && x.site() != youTube)
 	}
 	// loose says whether the song's folder is not known to be closed.
 	loose := func(x *Song) bool { return stuck[x.folder()] < 2 }
@@ -553,14 +562,18 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		c.count(x)
 		switch {
 		case err == nil:
-			bad[site] = 0
+			bad[site], bad[refuser(site)] = 0, 0
 		case x.State == NoMatch:
 			s.Say("no match for %s", x.name())
 		case isLocked(site, err):
 			tries-- // a set full of them must not take the turn of all others
 			s.Say("cannot be had: %s: %v", x.name(), err)
 		default:
-			bad[site]++
+			if errors.Is(err, upload.ErrSite) {
+				bad[refuser(site)]++
+			} else {
+				bad[site]++
+			}
 			s.Say("failed %s: %v", x.name(), err)
 		}
 		if saved := s.Save(); saved != nil {
@@ -569,10 +582,13 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if errors.Is(err, upload.ErrRefused) && site != youTube {
-			bad[site] = inARow
+		refused := errors.Is(err, upload.ErrRefused)
+		if refused || errors.Is(err, upload.ErrSite) {
 			tries-- // the songs of other sites get their turn
-		} else if errors.Is(err, upload.ErrRefused) {
+		}
+		if refused && site != youTube {
+			bad[refuser(site)] = inARow
+		} else if refused {
 			others = stop == nil
 			stop = err
 		}
