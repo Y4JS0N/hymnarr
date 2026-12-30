@@ -258,22 +258,39 @@ func (s *Syncer) recorded(x *Song) bool {
 			return true
 		}
 	}
-	return s.same(x, r.ID)
+	return s.same(x, want, r.ID)
 }
 
 // same looks for the recording among the songs that were fetched before under
-// another id and in another spelling, and says whether there is one.
-func (s *Syncer) same(x *Song, recording string) bool {
+// another id and in another spelling, and says whether there is one. A code can
+// be wrong, so the version and the length must fit too.
+func (s *Syncer) same(x *Song, want *match.Song, recording string) bool {
+	made := match.Prepare(*want)
+	is := func(y *Song) bool {
+		if y.ID == x.ID || !s.State.Fetched[y.ID] || y.Recording != recording && (y.Known == nil || y.Known.ID != recording) {
+			return false
+		}
+		n := y.names()
+		if n == nil || math.Abs(n.Seconds-want.Seconds) > brainz.Close {
+			return false
+		}
+		p := match.Prepare(*n)
+		return slices.Equal(p.Versions(), made.Versions())
+	}
 	var got, gone bool
 	path := ""
 	for _, l := range s.State.Lists {
 		for _, y := range l.Songs {
-			other := y.ID == x.ID || !s.State.Fetched[y.ID] || y.Recording != recording && (y.Known == nil || y.Known.ID != recording)
-			if !other && y.State == Got && !s.waiting(y.Path) {
-				s.look(y) // its turn comes later in this run
+			if !is(y) {
+				continue
+			}
+			if y.State == Got && !s.waiting(y.Path) || y.State == Here && !s.Library.Has(y.Path) {
+				// Its turn comes later in this run, or never if its link was dropped.
+				if s.look(y); s.lost(y) {
+					s.lookFor(y)
+				}
 			}
 			switch {
-			case other:
 			case y.State == Here && s.Library.Has(y.Path):
 				s.here(x, y.Path)
 				return true
@@ -287,6 +304,7 @@ func (s *Syncer) same(x *Song, recording string) bool {
 	switch {
 	case got: // one download will do for both
 		x.State, x.Path = Got, path
+		x.Want, x.Soon = false, false
 	case gone && !x.Want:
 		x.gone()
 	default:

@@ -246,6 +246,71 @@ func TestASharedDownloadIsSettledForBoth(t *testing.T) {
 	}
 }
 
+func TestTwoWantedIdsShareADownload(t *testing.T) {
+	l := newLab(t, song("a", "Reka"), song("b", "Река"))
+	l.brainz(brainz.Recording{ID: "rec"}, nil)
+	l.run(t, nil)
+	if err := os.Remove(filepath.Join(l.Inbox, "Reka.opus")); err != nil {
+		t.Fatal(err)
+	}
+	l.run(t, nil)
+	l.do(t, Ask{Do: Bring, Song: "a"}, true)
+	l.do(t, Ask{Do: Bring, Song: "b"}, true)
+	if asked, _ := l.run(t, nil); asked != "a" || l.states("a")+l.states("b") != Got+Got || l.State.Waits() {
+		t.Fatalf("asked for %q, they are %q and %q", asked, l.states("a"), l.states("b"))
+	}
+	if err := os.Remove(filepath.Join(l.Inbox, "Reka.opus")); err != nil {
+		t.Fatal(err)
+	}
+	if asked, _ := l.run(t, nil); asked != "" || l.states("a")+l.states("b") != Gone+Gone {
+		t.Errorf("asked for %q, they are %q and %q", asked, l.states("a"), l.states("b"))
+	}
+}
+
+// Some instrumentals carry the code of the song.
+func TestAnotherVersionWithTheSameCode(t *testing.T) {
+	long := song("c", "Reki")
+	long.Seconds = 300
+	l := newLab(t, song("a", "Rivers"), song("b", "Rivers - Instrumental"), long)
+	l.brainz(brainz.Recording{ID: "rec"}, nil)
+	if asked, _ := l.run(t, nil); asked != "a b c" {
+		t.Errorf("asked for %q", asked)
+	}
+}
+
+// The old entry still says that the file is there.
+func TestARemovedRecordingStaysAwayBeforeAnyoneLooked(t *testing.T) {
+	here := func(l *lab) {
+		f := file("Band/Reka.mp3", "Reka")
+		f.Recording = "rec"
+		l.Library = library.New([]library.File{f})
+		l.brainz(brainz.Recording{ID: "rec"}, nil)
+	}
+	known := func(x *Song) { x.Known = &Known{Recording: brainz.Recording{ID: "rec"}} }
+	// Its link was dropped.
+	l, p, run := twoLists(t, []upload.Track{song("a", "Reka")}, nil)
+	here(l)
+	run()
+	known(l.first())
+	l.do(t, Ask{Do: Drop, Link: listA}, false)
+	l.Library = library.New(nil)
+	p.lists[listB] = []upload.Track{song("b", "Река")}
+	l.now = l.now.Add(48 * time.Hour)
+	if asked := run(); asked != "" || l.states("b") != Gone {
+		t.Errorf("dropped link: asked for %q, it is %q", asked, l.states("b"))
+	}
+	// The playlist has the new id in place of the old one.
+	m := newLab(t, song("a", "Reka"))
+	here(m)
+	m.run(t, nil)
+	known(m.first())
+	m.Library = library.New(nil)
+	m.site.songs = []upload.Track{song("b", "Река")}
+	if asked, _ := m.run(t, nil); asked != "" || m.states("b") != Gone {
+		t.Errorf("another id: asked for %q, it is %q", asked, m.states("b"))
+	}
+}
+
 func TestAMovedFileIsFoundForBothIds(t *testing.T) {
 	l := newLab(t, song("a", "Swan Lake"), song("b", "Swan Lake"))
 	at := func(path string) {
