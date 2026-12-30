@@ -10,7 +10,7 @@
     "Choose the folder both share on this plugin's page.",
     "Open Hymnarr and paste a link."
   ],
-  "whats_new": "Small fix. An artist or album link first read by version 0.1.8 or older, and that can no longer be read, is not asked for again at every sync, but only after its usual rest. Update the helper container too.",
+  "whats_new": "Small fix. An artist or album link first read by version 0.1.8 or older, and that can no longer be read, is not asked for again at every sync, but once a day. Update the helper container too.",
   "category": "Downloads",
   "developers": ["Y4JS0N"],
   "licence": "AGPL-3.0",

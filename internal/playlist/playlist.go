@@ -76,7 +76,8 @@ type List struct {
 	Kind  string    `json:"kind"`
 	Read  time.Time `json:"read,omitzero"`
 	Error string    `json:"error,omitempty"`
-	Off   bool      `json:"off,omitempty"` // no longer kept in step
+	Tried time.Time `json:"tried,omitzero"` // when a read last failed
+	Off   bool      `json:"off,omitempty"`  // no longer kept in step
 	Songs []*Song   `json:"songs"`
 }
 
@@ -188,11 +189,17 @@ func rests(kind string) time.Duration {
 
 // old says whether a version that did not keep the ids of albums read the list,
 // and a song that still waits may need its album. Such a list is read before its
-// rest is over, but only until a read fails.
+// rest is over, but only about once a day while that fails.
 func (l *List) old() bool {
 	return slices.ContainsFunc(l.Songs, func(x *Song) bool {
 		return x.Link == "" && x.Album != "" && x.AlbumID == "" && !x.Left && !x.Named && (x.State == "" || x.State == Failed || x.State == NoMatch)
 	})
+}
+
+// justTried leaves room for a daily sync that starts a little earlier than the last.
+func (s *Syncer) justTried(l *List) bool {
+	since := s.Now().Sub(l.Tried)
+	return since >= 0 && since < 20*time.Hour
 }
 
 // Run reads every source, finds what is already in the library and downloads
@@ -216,7 +223,7 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 		}
 		// Below zero the clock was set back since, and nothing would be read
 		// until it caught up.
-		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) && (l.Error != "" || !l.old()) || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
+		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) && (!l.old() || s.justTried(l)) || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
 			continue
 		}
 		if id := upload.Single(src.Link); id != "" {
@@ -242,11 +249,12 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 			if l.Error = err.Error(); errors.Is(err, upload.ErrSite) || errors.Is(err, upload.ErrRefused) && !onYouTube(src.Link) {
 				l.Error = upload.ErrSite.Error()
 			}
+			l.Tried = s.Now()
 			c.Unread++
 			refused = refused || errors.Is(err, upload.ErrRefused) && onYouTube(src.Link)
 			s.Say("%s: %v", l.name(), err)
 		} else {
-			l.Error, l.Read = "", s.Now()
+			l.Error, l.Read, l.Tried = "", s.Now(), time.Time{}
 		}
 		if err == nil || part {
 			l.Title, l.Kind = title, kind

@@ -777,7 +777,8 @@ func TestAListWithoutAlbumIDsIsReadAgain(t *testing.T) {
 	}
 }
 
-// A read for the album ids that fails is not tried again at every sync.
+// A read for the album ids that fails is tried again the next day, not at every sync,
+// and a link that answers again does not wait for the rest of an album.
 func TestAFailedReadForAlbumIDsRests(t *testing.T) {
 	x := song("a", "One")
 	x.Album = "Rivers"
@@ -795,10 +796,10 @@ func TestAFailedReadForAlbumIDsRests(t *testing.T) {
 		t.Errorf("read %d times, want once", l.site.reads)
 	}
 	l.site.down, l.site.songs[0].AlbumID = nil, "id"
-	l.now = l.now.Add(30 * 24 * time.Hour)
+	l.now = l.now.Add(19 * time.Hour)
 	l.run(t, nil)
 	if id := first.Songs[0].AlbumID; l.site.reads != 2 || id != "id" || first.Error != "" {
-		t.Errorf("after its rest: read %d times, album %q, error %q", l.site.reads, id, first.Error)
+		t.Errorf("the next day: read %d times, album %q, error %q", l.site.reads, id, first.Error)
 	}
 }
 

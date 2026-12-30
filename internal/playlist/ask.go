@@ -146,7 +146,7 @@ func (s *Syncer) source(a Ask) (bool, error) {
 		if !l.Off {
 			return false, errors.New("this link is on the list already")
 		}
-		l.Off, l.Read, l.Error = false, time.Time{}, ""
+		l.Off, l.Read, l.Tried, l.Error = false, time.Time{}, time.Time{}, ""
 		if src.Name != "" {
 			l.Name = src.Name
 		}
