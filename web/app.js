@@ -246,7 +246,7 @@ function nameForm(x) {
   return el('form', {
     className: 'edit', onsubmit: (e) => {
       e.preventDefault();
-      send({ do: 'name', song: x.id, title: title.value, artists: artists.value.split(',').map((a) => a.trim()).filter(Boolean) }, { after: () => { editing = null; } });
+      send({ do: 'name', song: x.id, title: title.value, artists: artists.value.split(',').map((a) => a.trim()).filter(Boolean) }, { after: closing() });
     },
   }, el('label', {}, W.songTitle, title), el('label', {}, W.artists, artists), formActs(x));
 }
@@ -256,9 +256,16 @@ function linkForm(x) {
   return el('form', {
     className: 'edit', onsubmit: (e) => {
       e.preventDefault();
-      send({ do: 'pick', song: x.id, link: link.value.trim() }, { after: () => { editing = null; } });
+      send({ do: 'pick', song: x.id, link: link.value.trim() }, { after: closing() });
     },
   }, el('label', { style: 'grid-column: 1 / -1' }, W.ownLabel, link), formActs(x));
+}
+
+// closing closes the form that is open now, once its answer is there. By then the
+// person may be typing in another one.
+function closing() {
+  const sent = editing;
+  return () => { if (editing === sent) editing = null; };
 }
 
 const formActs = (x) => el('div', { className: 'acts' },

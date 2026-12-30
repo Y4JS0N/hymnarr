@@ -587,11 +587,16 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 	return stop
 }
 
-// become makes x the same as the song y on another list. Only its place stays,
-// and nobody waits for it where it left if another list has it.
+// become makes x the same as the song y on another list. Its place stays, and so
+// does what only x knows of the recording. Nobody waits for it where it left if
+// another list has it.
 func (x *Song) become(y *Song) {
-	left := x.Left
+	left, known, recording := x.Left, x.Known, x.Recording
 	*x = *y
+	x.Recording = cmp.Or(x.Recording, recording)
+	if x.Known == nil {
+		x.Known = known
+	}
 	if x.Left = left; left && !y.Left {
 		x.Want, x.Soon, x.Pick = false, false, ""
 	}

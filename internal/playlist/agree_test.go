@@ -311,6 +311,28 @@ func TestARemovedRecordingStaysAwayBeforeAnyoneLooked(t *testing.T) {
 	}
 }
 
+// A list that is added again meets a copy of the song that knows less.
+func TestTheRecordingIsNotForgotten(t *testing.T) {
+	l, p, run := twoLists(t, nil, []upload.Track{song("a", "Reka")})
+	l.brainz(brainz.Recording{ID: "rec"}, nil)
+	run()
+	if err := os.Remove(filepath.Join(l.Inbox, "Reka.opus")); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	l.do(t, Ask{Do: Drop, Link: listB}, false)
+	p.lists[listA] = []upload.Track{song("a", "Reka")}
+	l.now = l.now.Add(48 * time.Hour)
+	run()
+	l.do(t, Ask{Do: Add, Link: listB}, true)
+	run()
+	p.lists[listA] = append(p.lists[listA], song("b", "Река"))
+	l.now = l.now.Add(48 * time.Hour)
+	if asked := run(); asked != "" || l.states("b") != Gone {
+		t.Errorf("asked for %q, it is %q", asked, l.states("b"))
+	}
+}
+
 func TestAMovedFileIsFoundForBothIds(t *testing.T) {
 	l := newLab(t, song("a", "Swan Lake"), song("b", "Swan Lake"))
 	at := func(path string) {

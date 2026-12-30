@@ -94,8 +94,18 @@ for (const language of ['en', 'de']) {
   check(ids.view.querySelector('.edit') === form, `${language}: the form is drawn anew while someone types`);
   field.value = 'https://youtu.be/aaaaaaaaaaa';
   form.heard.submit({ preventDefault() {} });
-  page.show({ ...status, answers: new Proxy({}, { has: () => true, get: () => '' }) }); // the helper took it
+  const took = { ...status, answers: new Proxy({}, { has: () => true, get: () => '' }) };
+  page.show(took); // the helper took it
   check(!ids.view.querySelector('.edit'), `${language}: the form stays after Enter`);
+  // The answer to one form leaves the next one alone.
+  const opens = () => ids.view.all.filter((e) => e.tag === 'button' && e.textContent === W.own);
+  opens()[0].heard.click();
+  ids.view.querySelector('.edit').heard.submit({ preventDefault() {} });
+  opens().at(-1).heard.click();
+  const next = ids.view.querySelector('.edit');
+  page.show(took);
+  check(next && ids.view.querySelector('.edit') === next, `${language}: another form closes while someone types`);
+  ids.view.all.find((e) => e.tag === 'button' && e.textContent === W.cancel).heard.click();
   for (const t of ['no folder', 'silent', 'unsaved', 'other']) { page.trouble(t); check(ids.alarm.textContent, `${language}: nothing about "${t}"`); fine(t); }
 }
 if (bad) Deno.exit(1);
