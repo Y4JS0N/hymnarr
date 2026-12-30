@@ -515,3 +515,24 @@ echo '{"id":"aaaaaaaaaaa","title":"Band - One","uploader":"Band","duration":10,"
 		t.Errorf("%+v %+v %v", got, report, err)
 	}
 }
+
+func TestANewProxyDuringARunCounts(t *testing.T) {
+	defer route.Use("")
+	v, _ := started(t)
+	if err := desk.SaveSettings(v.desk, v.start); err != nil {
+		t.Fatal(err)
+	}
+	v.run(context.Background())
+	v.refused, v.again = time.Now(), false
+	if v.between(context.Background(), "read x"); v.refused.IsZero() || v.again {
+		t.Fatal("the same way is tried again")
+	}
+	o := v.start
+	o.Proxy = "http://127.0.0.1:1"
+	if err := desk.SaveSettings(v.desk, o); err != nil {
+		t.Fatal(err)
+	}
+	if v.between(context.Background(), "read x"); !v.refused.IsZero() || !v.again {
+		t.Errorf("refused %v, again %v", v.refused, v.again)
+	}
+}

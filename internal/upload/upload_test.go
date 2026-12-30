@@ -95,6 +95,10 @@ func TestRead(t *testing.T) {
 	if a := list.Tracks[0]; a.Album != "Fore!" || a.Number != 1 || a.Link != "https://www.youtube.com/watch?v=atiJkXBEJks" {
 		t.Fatalf("%+v", a)
 	}
+	list, err = parseInfo([]byte(`{"_type":"playlist","id":"PL0123456789ab","title":"Album - Mix","entries":[{"id":"aaaaaaaaaaa","title":"One","uploader":"Band","duration":200,"url":"https://www.youtube.com/watch?v=aaaaaaaaaaa"}]}`), nil)
+	if err != nil || list.Kind != "playlist" || list.Name != "Album - Mix" || list.Tracks[0].Album != "" {
+		t.Errorf("a playlist that calls itself an album: %+v %v", list, err)
+	}
 	list, err = parseInfo([]byte(`{"id":"lmnopqrstuv","title":"BULLESOHN","track":"BULLESOHN","artists":["slaymobil","bassluder"],"album":"BULLESOHN",
 		"uploader":"slaymobil - Topic","duration":148,"release_date":"20261217","upload_date":"20261216","webpage_url":"https://www.youtube.com/watch?v=lmnopqrstuv"}`), nil)
 	if err != nil || len(list.Tracks) != 1 {

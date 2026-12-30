@@ -71,8 +71,12 @@ func (t text) count(name string) (n int) {
 var (
 	between = regexp.MustCompile(`(?i)\s*[,;/&+×]\s*|\s+(x|vs|and|und|feat|ft|featuring|with)\b\.?\s+`)
 	the     = regexp.MustCompile(`(?i)^the\s+`)
+	// topic is what YouTube puts behind the artist. There is an artist of that name too.
+	topic   = regexp.MustCompile(`(?i)^(.*\S)\s+-\s+topic\s*$`)
 	channel = regexp.MustCompile(`(?i)((\s+-)?\s+(tv|channel)|(\s+-)?\s*(vevo|official|oficial|officiel|ufficiale|offiziell|music|topic))+$`)
 )
+
+func withoutTopic(artist string) string { return topic.ReplaceAllString(artist, "$1") }
 
 // pieces are the names of all who are in one name, each also without what a
 // channel or a band puts around it.
@@ -122,6 +126,8 @@ func artistScore(want, have *Prepared) (best float64, sure bool) {
 			// "Black Sabbath" by Black Sabbath: the name of the song in a title
 			// does not say who made it.
 			score = 0.85
+		case have.tail != nil && have.head == f && (want.title.name != f || have.tail.name == f):
+			score = 0.85 // "BTS - Dynamite", as count knows no names this short
 		default:
 			clear = utf8.RuneCountInString(f) >= 10 // a typo in a long name
 			for _, n := range have.artists {

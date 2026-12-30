@@ -234,7 +234,7 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 		}
 		// Below zero the clock was set back since, and nothing would be read
 		// until it caught up.
-		if age := s.Now().Sub(l.Read); age >= 0 && (age < rests(l.Kind) && !l.old() || l.Error == "" && !l.Read.IsZero() && age < s.Fresh) {
+		if age := s.Now().Sub(l.Read); l.Error == "" && age >= 0 && (age < rests(l.Kind) && !l.old() || !l.Read.IsZero() && age < s.Fresh) {
 			continue
 		}
 		if id := upload.Single(src.Link); id != "" {
@@ -388,7 +388,14 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			albums[x.ID] = cmp.Or(albums[x.ID], x.AlbumID)
 		}
 	}
-	done := map[string]*Song{} // the same song on two playlists is one song
+	s.agree()
+	done := map[string]*Song{}     // the same song on two playlists is one song
+	passed := map[string][]*Song{} // those that left a playlist and come before the one that counts
+	share := func(x *Song) {
+		for _, y := range passed[x.ID] {
+			y.become(x)
+		}
+	}
 	unfiled, tries := 0, 0
 	bad := map[string]int{}                      // failures in a row by site
 	stuck := map[string]int{}                    // songs by artist that could not be filed
@@ -450,9 +457,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		c.Songs++
 		x.AlbumID = cmp.Or(x.AlbumID, albums[x.ID])
 		if first := done[x.ID]; first != nil {
-			left := x.Left
-			*x = *first
-			x.Left = left
+			x.become(first)
 			c.count(x)
 			continue
 		}
@@ -471,11 +476,13 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			}
 			now = due(x, e.list)
 		}
-		if x.Left && (x.State == "" || x.State == Failed || x.State == NoMatch) && !x.asked() { // another playlist may still want it
+		if x.Left && x.Waits() { // another playlist may still want it
+			passed[x.ID] = append(passed[x.ID], x)
 			c.count(x)
 			continue
 		}
 		done[x.ID] = x
+		share(x)
 		if !now {
 			c.count(x)
 			continue
@@ -494,6 +501,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 			continue
 		}
 		if s.recorded(x) {
+			share(x)
 			c.count(x)
 			continue
 		}
@@ -525,6 +533,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 				s.Say("not needed: the library has it or had it before")
 			}
 		}
+		share(x)
 		c.count(x)
 		switch {
 		case err == nil:
@@ -546,6 +555,7 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		}
 		if errors.Is(err, upload.ErrRefused) && site != youTube {
 			bad[site] = inARow
+			tries-- // the songs of other sites get their turn
 		} else if errors.Is(err, upload.ErrRefused) {
 			others = stop == nil
 			stop = err
@@ -559,6 +569,49 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		}
 	}
 	return stop
+}
+
+// become makes x the same as the song y on another list. Only its place stays.
+func (x *Song) become(y *Song) {
+	left := x.Left
+	*x = *y
+	x.Left = left
+}
+
+// agree gives a song that is new on one list, or was left behind there, what is
+// known of it from another list. Only that one may know which file it is.
+func (s *Syncer) agree() {
+	best := map[string]*Song{}
+	for _, off := range []bool{false, true} { // dropped links are not kept up to date
+		for _, l := range s.State.Lists {
+			for _, x := range l.Songs {
+				b, there := best[x.ID], x.State == Here && s.Library.Has(x.Path)
+				switch {
+				case l.Off != off:
+				case b == nil && (!off || x.State == Here):
+					best[x.ID] = x
+				case b != nil && b.State != Here && there, b != nil && !off && b.fresh() && !x.fresh():
+					best[x.ID] = x
+				}
+			}
+		}
+	}
+	for _, l := range s.State.Lists {
+		for _, x := range l.Songs {
+			b := best[x.ID]
+			if l.Off || b == nil || b == x || x.State == Here || x.State == Got || x.asked() {
+				continue
+			}
+			if x.fresh() && !b.fresh() || b.State == Here && s.Library.Has(b.Path) {
+				x.become(b)
+			}
+		}
+	}
+}
+
+// fresh says that no run has looked at the song yet.
+func (x *Song) fresh() bool {
+	return x.State == "" && x.Tries == 0 && x.Known == nil && !x.Named && !x.asked()
 }
 
 // Waits says whether something is to be done that no run has looked at yet: a
@@ -595,6 +648,11 @@ func (x *Song) name() string {
 
 // asked says whether a person waits for this song.
 func (x *Song) asked() bool { return x.Want || x.Soon || x.Pick != "" }
+
+// Waits says that the song is missing and nobody asked for it.
+func (x *Song) Waits() bool {
+	return (x.State == "" || x.State == Failed || x.State == NoMatch) && !x.asked()
+}
 
 // kept says whether the song is still seen to when its link was dropped: a
 // person asked for it back, or its download is not filed yet.

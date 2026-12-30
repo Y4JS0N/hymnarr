@@ -241,8 +241,9 @@ func parseInfo(data []byte, known Artists) (List, error) {
 		return List{Kind: "track", ID: in.ID, Name: t.Title, Tracks: []Track{t}}, nil
 	}
 	l := List{Kind: "playlist", ID: in.ID, Name: in.Title, Tracks: []Track{}}
-	if name, ok := strings.CutPrefix(in.Title, "Album - "); ok || strings.HasPrefix(in.ID, "OLAK5uy_") {
-		l.Kind, l.Name = "album", name
+	// Anyone can call a playlist "Album - Mix", so only the id tells.
+	if strings.HasPrefix(in.ID, "OLAK5uy_") {
+		l.Kind, l.Name = "album", strings.TrimPrefix(in.Title, "Album - ")
 	}
 	for i, e := range in.Entries {
 		if e == nil {

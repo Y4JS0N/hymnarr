@@ -110,11 +110,12 @@ func IsNoise(s string) bool { return isNoise(s) || written.MatchString(bare(s)) 
 // note on where the song is from may also name a version, as "Banda Sonora
 // Instrumental" does. The name of the film counts for nothing if it is quoted.
 func isNoise(s string) bool {
-	if noise.MatchString(s) {
+	rest := quoted.ReplaceAllString(s, " ")
+	if noise.MatchString(s) && (rest == s || noteKinds(rest) == nil) { // not `From "Frozen" / Instrumental`
 		return true
 	}
 	s = English(s)
-	rest := quoted.ReplaceAllString(s, " ")
+	rest = quoted.ReplaceAllString(s, " ")
 	return noise.MatchString(s) && kindsOf(rest) == nil && !slices.ContainsFunc(strings.Fields(strings.ToLower(rest)), mixed.MatchString)
 }
 

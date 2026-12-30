@@ -140,9 +140,12 @@ func (s *Syncer) look(x *Song) {
 	}
 	waits := x.State == Got && s.waiting(x.Path)
 	var twin *Song
-	if !ok && !waits && (x.State == Got || !s.State.Fetched[x.ID]) {
-		if twin = s.twin(x.ID, want); twin != nil && twin.State == Here {
+	if !ok && !waits {
+		twin = s.twin(x.ID, want)
+		if twin != nil && twin.State == Here {
 			path, ok = twin.Path, true
+		} else if x.State != Got && s.State.Fetched[x.ID] {
+			twin = nil // it had its own file, which is gone
 		}
 	}
 	switch {
@@ -253,7 +256,37 @@ func (s *Syncer) recorded(x *Song) bool {
 			return true
 		}
 	}
-	return false
+	return s.same(x, r.ID)
+}
+
+// same looks for the recording among the songs that were fetched before under
+// another id and in another spelling, and says whether there is one.
+func (s *Syncer) same(x *Song, recording string) bool {
+	var got, gone bool
+	path := ""
+	for _, l := range s.State.Lists {
+		for _, y := range l.Songs {
+			switch {
+			case y.ID == x.ID || !s.State.Fetched[y.ID] || y.Recording != recording && (y.Known == nil || y.Known.ID != recording):
+			case y.State == Here && s.Library.Has(y.Path):
+				s.here(x, y.Path)
+				return true
+			case y.State == Got && s.waiting(y.Path):
+				got, path = true, y.Path
+			case y.State == Gone:
+				gone = true
+			}
+		}
+	}
+	switch {
+	case got: // one download will do for both
+		x.State, x.Path = Got, path
+	case gone && !x.Want:
+		x.gone()
+	default:
+		return false
+	}
+	return true
 }
 
 // know keeps what MusicBrainz said about the song's own code.
@@ -306,7 +339,7 @@ func (s *Syncer) ask(x *Song, about match.Song) (brainz.Recording, error) {
 // here notes where in the library the song is.
 func (s *Syncer) here(x *Song, path string) {
 	s.spare(x)
-	if x.Path != path {
+	if x.State != Here || x.Path != path { // the path of a download is one in the inbox
 		x.Filed = time.Time{} // this file came from elsewhere
 	}
 	x.State, x.Path, x.Error, x.Offer, x.Next = Here, path, "", nil, time.Time{}

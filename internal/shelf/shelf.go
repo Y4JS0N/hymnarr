@@ -95,11 +95,13 @@ func (s *Shelf) put(name string, t upload.Track, lib *library.Library, own strin
 	if err := s.noLink(artist); err != nil {
 		return f, false, err
 	}
-	album := "Singles"
+	folder, same := "Singles", strings.EqualFold
 	if t.Album != "" {
-		if album, err = existing(filepath.Join(s.Root, artist), albumFolder(t), sameAlbum); err != nil {
-			return f, false, err
-		}
+		folder, same = albumFolder(t), sameAlbum
+	}
+	album, err := existing(filepath.Join(s.Root, artist), folder, same)
+	if err != nil {
+		return f, false, err
 	}
 	if err := s.noLink(path.Join(artist, album)); err != nil {
 		return f, false, err
@@ -144,7 +146,8 @@ func (s *Shelf) Move(at string, t upload.Track, lib *library.Library, rename fun
 	if err != nil {
 		return "", err
 	}
-	if stayed {
+	// Were the old file gone by now, the new one may have its very place.
+	if stayed || sameFile(filepath.Join(s.Root, filepath.FromSlash(f.Path)), old) {
 		lib.Remove(at)
 		lib.Add(f)
 		return f.Path, nil

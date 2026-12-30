@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,19 +42,22 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 	if a.Do == Add || a.Do == Drop {
 		return s.source(a)
 	}
-	// The song can be on more than one list. Those of dropped links come last,
-	// as they are not kept up to date.
-	var same, old []*Song
+	// The song can be on more than one list. Those it left and dropped links come
+	// last, as they are not kept up to date.
+	var same, left, old []*Song
 	for _, l := range s.State.Lists {
 		for _, x := range l.Songs {
 			if x.ID == a.Song && l.Off {
 				old = append(old, x)
+			} else if x.ID == a.Song && x.Left {
+				left = append(left, x)
 			} else if x.ID == a.Song {
 				same = append(same, x)
 			}
 		}
 	}
-	same = append(same, old...)
+	count := cmp.Or(len(same), len(left), len(old))
+	same = slices.Concat(same, left, old)
 	if len(same) == 0 {
 		return false, errors.New("this song is on no list any more")
 	}
@@ -108,10 +112,11 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 		return false, fmt.Errorf("nobody knows how to %q", a.Do)
 	}
 	x.Soon = again || x.Soon && a.Do != Skip
-	for _, y := range same {
-		left := y.Left
-		*y = x
-		y.Left = left
+	for i, y := range same {
+		y.become(&x)
+		// Only the best of them bring a song back, or it would still come for a
+		// dropped link when the list that has it is dropped too.
+		y.Want = x.Want && i < count
 	}
 	return again, s.Save()
 }

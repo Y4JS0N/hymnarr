@@ -393,7 +393,7 @@ function draw(asked = false) {
   }, W[id], count ? el('span', { className: 'count' }, String(count)) : null)));
   $('view').setAttribute('aria-labelledby', `tab-${tab}`);
   const typing = $('view').contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement : null;
-  if (!asked && typing && typing.id !== 'find') return;
+  if (!asked && editing && typing && typing.id !== 'find') return;
   const caret = typing?.id === 'find' ? typing.selectionStart : null;
   $('view').replaceChildren(...v[tab].rows().flat());
   if (caret !== null && $('find')) { $('find').focus(); $('find').setSelectionRange(caret, caret); }

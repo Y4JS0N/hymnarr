@@ -115,7 +115,8 @@ func (s *Status) Describe(st *playlist.State) {
 			case playlist.Gone:
 				v.Gone++
 			}
-			if seen[x.ID] {
+			// Nobody waits for a song that left the list, unless another list has it.
+			if seen[x.ID] || x.Waits() && x.Left {
 				continue
 			}
 			seen[x.ID] = true
