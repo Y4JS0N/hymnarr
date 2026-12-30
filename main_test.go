@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Y4JS0N/hymnarr/internal/desk"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
@@ -205,6 +206,23 @@ func TestMessagesOfThePage(t *testing.T) {
 	for _, m := range found {
 		if !strings.Contains(code.String(), `"`+m[1]+`"`) {
 			t.Errorf("nothing says %q any more", m[1])
+		}
+	}
+}
+
+// HolyArrs lists no plugin whose texts are longer than this.
+func TestManifestFits(t *testing.T) {
+	b, err := os.ReadFile("holyarrs-plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	for key, most := range map[string]int{"description": 160, "long_description": 2000, "whats_new": 300} {
+		if text, _ := m[key].(string); text == "" || utf8.RuneCountInString(text) > most {
+			t.Errorf("%s has %d characters, the most is %d", key, utf8.RuneCountInString(text), most)
 		}
 	}
 }

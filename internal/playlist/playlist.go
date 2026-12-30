@@ -569,10 +569,13 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if errors.Is(err, upload.ErrRefused) && site != youTube {
-			bad[site] = inARow
+		refused := errors.Is(err, upload.ErrRefused)
+		if refused || errors.Is(err, upload.ErrSite) {
 			tries-- // the songs of other sites get their turn
-		} else if errors.Is(err, upload.ErrRefused) {
+		}
+		if refused && site != youTube {
+			bad[site] = inARow
+		} else if refused {
 			others = stop == nil
 			stop = err
 		}
