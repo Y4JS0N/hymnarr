@@ -777,6 +777,31 @@ func TestAListWithoutAlbumIDsIsReadAgain(t *testing.T) {
 	}
 }
 
+// A read for the album ids that fails is not tried again at every sync.
+func TestAFailedReadForAlbumIDsRests(t *testing.T) {
+	x := song("a", "One")
+	x.Album = "Rivers"
+	l := newLab(t, x)
+	l.site.fail["a"] = fetch.ErrNoMatch
+	l.run(t, nil)
+	first := l.State.Lists[0]
+	first.Kind = "album"
+	l.site.reads, l.site.down = 0, errors.New("gone")
+	for range 5 {
+		l.now = l.now.Add(time.Hour)
+		l.run(t, nil)
+	}
+	if l.site.reads != 1 {
+		t.Errorf("read %d times, want once", l.site.reads)
+	}
+	l.site.down, l.site.songs[0].AlbumID = nil, "id"
+	l.now = l.now.Add(30 * 24 * time.Hour)
+	l.run(t, nil)
+	if id := first.Songs[0].AlbumID; l.site.reads != 2 || id != "id" || first.Error != "" {
+		t.Errorf("after its rest: read %d times, album %q, error %q", l.site.reads, id, first.Error)
+	}
+}
+
 type halfDead struct {
 	artist
 	artists int
