@@ -29,7 +29,7 @@ Odd situations Hymnarr has met and now handles. Nearly all have an automatic tes
 - Known by their place on the album, also with two discs, a translated title or another edition
 - Known through MusicBrainz, also after another program moved or replaced the file
 - Known by the Spotify link that spotDL left in the file
-- One recording with two Spotify ids, also when its file moves
+- One recording with two Spotify ids, also when its file moves or its download is deleted
 - One recording code that belongs to two different songs
 - Such a song on two playlists counts as there on both
 

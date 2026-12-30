@@ -160,6 +160,8 @@ func (s *Syncer) look(x *Song) {
 		x.State, x.Path = Got, twin.Path
 	case twin != nil || x.State == Gone || s.State.Fetched[x.ID] || s.removed(x.ID, want):
 		x.gone()
+	case x.State == Got: // it shared the download of another song, and that is settled
+		x.State, x.Path = "", ""
 	}
 }
 
@@ -266,8 +268,12 @@ func (s *Syncer) same(x *Song, recording string) bool {
 	path := ""
 	for _, l := range s.State.Lists {
 		for _, y := range l.Songs {
+			other := y.ID == x.ID || !s.State.Fetched[y.ID] || y.Recording != recording && (y.Known == nil || y.Known.ID != recording)
+			if !other && y.State == Got && !s.waiting(y.Path) {
+				s.look(y) // its turn comes later in this run
+			}
 			switch {
-			case y.ID == x.ID || !s.State.Fetched[y.ID] || y.Recording != recording && (y.Known == nil || y.Known.ID != recording):
+			case other:
 			case y.State == Here && s.Library.Has(y.Path):
 				s.here(x, y.Path)
 				return true

@@ -3,6 +3,8 @@ package playlist
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -150,6 +152,31 @@ func TestBroughtBackForTheListThatHasIt(t *testing.T) {
 	}
 }
 
+func TestAWishEndsWithTheLastListThatHasTheSong(t *testing.T) {
+	for _, lists := range [][2]string{{listA, listB}, {listB, listA}} {
+		has, left := lists[0], lists[1]
+		l, p, run := twoLists(t, []upload.Track{song("a", "One")}, []upload.Track{song("a", "One")})
+		run()
+		for _, li := range l.State.Lists {
+			li.Songs[0].State, li.Songs[0].Path = Gone, ""
+		}
+		p.lists[left] = []upload.Track{song("k", "Keep")}
+		l.now = l.now.Add(48 * time.Hour)
+		run()
+		l.site.fail["a"] = fetch.ErrNoMatch
+		l.do(t, Ask{Do: Bring, Song: "a"}, true)
+		if asked := run(); asked != "a" {
+			t.Fatalf("asked for %q", asked)
+		}
+		l.do(t, Ask{Do: Drop, Link: has}, false)
+		delete(l.site.fail, "a")
+		l.now = l.now.Add(30 * 24 * time.Hour)
+		if asked := run(); asked != "" {
+			t.Errorf("asked for %q, though no list has it", asked)
+		}
+	}
+}
+
 func TestARefusingSiteLeavesTheLimitToOthers(t *testing.T) {
 	l := newLab(t, sounds("a"), sounds("b"), song("x", "One"))
 	l.Limit, l.site.fail["a"], l.site.fail["b"] = 1, upload.ErrRefused, upload.ErrRefused
@@ -187,6 +214,35 @@ func TestARemovedRecordingStaysAwayUnderAnotherId(t *testing.T) {
 	l.do(t, Ask{Do: Bring, Song: "b"}, true)
 	if asked, _ := l.run(t, nil); asked != "b" {
 		t.Errorf("wanted back, but asked for %q", asked)
+	}
+}
+
+// Two ids of one recording share a download, until its file is gone.
+func TestASharedDownloadIsSettledForBoth(t *testing.T) {
+	a, b := song("a", "Reka"), song("b", "Река")
+	for _, order := range [][]upload.Track{{a, b}, {b, a}} {
+		for _, filed := range []bool{false, true} {
+			l := newLab(t, a)
+			l.brainz(brainz.Recording{ID: "rec"}, nil)
+			l.run(t, nil)
+			l.site.songs = order
+			if asked, _ := l.run(t, nil); asked != "" || l.states("b") != Got {
+				t.Fatalf("asked for %q, it is %q", asked, l.states("b"))
+			}
+			if err := os.Remove(filepath.Join(l.Inbox, "Reka.opus")); err != nil {
+				t.Fatal(err)
+			}
+			want := Gone
+			if filed { // by hand, and without tags that say which recording it is
+				want = Here
+				l.Library = library.New([]library.File{file("Band/Reka.opus", "Reka")})
+			}
+			for range 2 {
+				if asked, _ := l.run(t, nil); asked != "" || l.states("a") != want || l.states("b") != want {
+					t.Errorf("%s first, filed %v: asked for %q, they are %q and %q", order[0].ID, filed, asked, l.states("a"), l.states("b"))
+				}
+			}
+		}
 	}
 }
 
