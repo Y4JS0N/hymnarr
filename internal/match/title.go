@@ -22,6 +22,8 @@ var (
 	// "Studio Version" and "Original Version" are not among them: albums have
 	// them next to another recording under the plain name.
 	ordinary = regexp.MustCompile(`(?i)\b` + plainVersion + `\b`)
+	// ofFilm says once more what "From" and a film say.
+	ofFilm = regexp.MustCompile(`(?i)\b(soundtrack|film|movie|motion picture|series|musical)\s+version\b`)
 )
 
 const plainVersion = `(single|album|full|lp|explicit|clean|deluxe|official|video|lyrics?|remaster(ed)?(\s+\d{4})?)\s+version`
@@ -111,7 +113,7 @@ func IsNoise(s string) bool { return isNoise(s) || written.MatchString(bare(s)) 
 // Instrumental" does. The name of the film counts for nothing if it is quoted.
 func isNoise(s string) bool {
 	rest := quoted.ReplaceAllString(s, " ")
-	if noise.MatchString(s) && (rest == s || noteKinds(rest) == nil) { // not `From "Frozen" / Instrumental`
+	if noise.MatchString(s) && (rest == s || noteKinds(ofFilm.ReplaceAllString(rest, "")) == nil) { // not `From "Frozen" / Instrumental`
 		return true
 	}
 	s = English(s)

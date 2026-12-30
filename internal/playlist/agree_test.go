@@ -3,6 +3,7 @@ package playlist
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +102,51 @@ func TestBroughtBackForNoListAnyMore(t *testing.T) {
 	l.do(t, Ask{Do: Drop, Link: listB}, false)
 	if asked := run(); asked != "" {
 		t.Errorf("fetched %q for two dropped links", asked)
+	}
+}
+
+// The list that is read first no longer has the song, the other one does.
+func TestBroughtBackForTheListThatHasIt(t *testing.T) {
+	start := func(gone string) (*lab, func() string) {
+		one := song("a", "One")
+		l, p, run := twoLists(t, []upload.Track{one, song("k", "Keep")}, []upload.Track{song("m", "More"), one})
+		l.Library = library.New([]library.File{file("Keep.opus", "Keep")})
+		run()
+		p.lists[gone] = slices.DeleteFunc(p.lists[gone], func(x upload.Track) bool { return x.ID == "a" })
+		for _, li := range l.State.Lists {
+			for _, x := range li.Songs {
+				if x.ID != "k" {
+					x.State, x.Path = Gone, ""
+				}
+			}
+		}
+		l.now = l.now.Add(48 * time.Hour)
+		if asked := run(); asked != "" || l.states("a") != "gone gone" {
+			t.Fatalf("asked for %q, it is %q", asked, l.states("a"))
+		}
+		return l, run
+	}
+	for _, gone := range []string{listA, listB} {
+		l, run := start(gone)
+		l.do(t, Ask{Do: Bring, Song: "a"}, true)
+		if asked := run(); asked != "a" || l.states("a") != "got got" {
+			t.Errorf("asked for %q, it is %q", asked, l.states("a"))
+		}
+		if asked := run(); asked != "" {
+			t.Errorf("asked for %q again", asked)
+		}
+	}
+	// The same, but the wish comes after the first list was seen to.
+	l, run := start(listA)
+	l.do(t, Ask{Do: Bring, Song: "m"}, true)
+	l.Between = func(string) bool {
+		if l.Between = nil; true {
+			l.do(t, Ask{Do: Bring, Song: "a"}, true)
+		}
+		return false
+	}
+	if asked := run() + " " + run(); !strings.Contains(asked, "a") || l.states("a") != "got got" {
+		t.Errorf("asked for %q, it is %q", asked, l.states("a"))
 	}
 }
 

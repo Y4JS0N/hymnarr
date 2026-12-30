@@ -391,6 +391,15 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 	s.agree()
 	done := map[string]*Song{}     // the same song on two playlists is one song
 	passed := map[string][]*Song{} // those that left a playlist and come before the one that counts
+	on := map[string][]*Song{}
+	for _, e := range s.songs(sources) {
+		if !e.list.Off && !e.Song.Left {
+			on[e.Song.ID] = append(on[e.Song.ID], e.Song)
+		}
+	}
+	// yields says that x left its playlist, and a person asked for the song on
+	// one that still has it.
+	yields := func(x *Song) bool { return x.Left && !x.asked() && slices.ContainsFunc(on[x.ID], (*Song).asked) }
 	share := func(x *Song) {
 		for _, y := range passed[x.ID] {
 			y.become(x)
@@ -456,8 +465,15 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 		}
 		c.Songs++
 		x.AlbumID = cmp.Or(x.AlbumID, albums[x.ID])
-		if first := done[x.ID]; first != nil {
+		if first := done[x.ID]; first != nil && first.State == "" && yields(first) {
+			passed[x.ID] = append(passed[x.ID], first) // it was asked for since
+		} else if first != nil {
 			x.become(first)
+			c.count(x)
+			continue
+		}
+		if yields(x) {
+			passed[x.ID] = append(passed[x.ID], x)
 			c.count(x)
 			continue
 		}
@@ -571,11 +587,14 @@ func (s *Syncer) fill(ctx context.Context, sources []Source, c *Counts, stop err
 	return stop
 }
 
-// become makes x the same as the song y on another list. Only its place stays.
+// become makes x the same as the song y on another list. Only its place stays,
+// and nobody waits for it where it left if another list has it.
 func (x *Song) become(y *Song) {
 	left := x.Left
 	*x = *y
-	x.Left = left
+	if x.Left = left; left && !y.Left {
+		x.Want, x.Soon, x.Pick = false, false, ""
+	}
 }
 
 // agree gives a song that is new on one list, or was left behind there, what is
