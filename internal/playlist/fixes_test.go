@@ -787,7 +787,7 @@ func TestAFailedReadForAlbumIDsRests(t *testing.T) {
 	l.run(t, nil)
 	first := l.State.Lists[0]
 	first.Kind = "album"
-	l.site.reads, l.site.down, l.Fresh = 0, errors.New("gone"), time.Minute
+	l.site.reads, l.site.down = 0, errors.New("gone")
 	for range 5 {
 		l.now = l.now.Add(time.Hour)
 		l.run(t, nil)
@@ -805,12 +805,11 @@ func TestAFailedReadForAlbumIDsRests(t *testing.T) {
 	if l.site.reads != 2 {
 		t.Errorf("after its rest: read %d times, want twice", l.site.reads)
 	}
-	l.Fresh = 0
+	l.TryAgain()
 	l.run(t, nil)
 	if l.site.reads != 3 {
 		t.Errorf("a person asked: read %d times, want 3", l.site.reads)
 	}
-	l.Fresh = time.Minute
 	l.site.down, l.site.songs[0].AlbumID = nil, "id"
 	l.now = l.now.Add(20 * time.Hour)
 	l.run(t, nil)

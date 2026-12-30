@@ -76,9 +76,9 @@ type List struct {
 	Kind  string    `json:"kind"`
 	Read  time.Time `json:"read,omitzero"`
 	Error string    `json:"error,omitempty"`
-	Tried time.Time `json:"tried,omitzero"` // when a read last failed
-	Off   bool      `json:"off,omitempty"`  // no longer kept in step
+	Off   bool      `json:"off,omitempty"` // no longer kept in step
 	Songs []*Song   `json:"songs"`
+	tried time.Time // when a read last failed; forgotten at a restart, which may have mended it
 }
 
 // State is what is remembered between runs. Fetched holds the id of every
@@ -132,7 +132,7 @@ type Syncer struct {
 	Dry     bool // decide everything, download nothing
 	Limit   int  // the most downloads in one run; 0 means no limit
 	Inbox   string
-	Fresh   time.Duration           // a playlist read this short a time ago is not read again, 0 when a person asks
+	Fresh   time.Duration           // a playlist read this short a time ago is not read again
 	Hold    error                   // when set, nothing is downloaded, for this reason
 	Between func(doing string) bool // called before each step; true ends the run early
 	Shelf   *shelf.Shelf            // files downloads in the library; without it they stay in the inbox
@@ -196,10 +196,18 @@ func (l *List) old() bool {
 	})
 }
 
-// justTried says whether a read failed less than about a day ago. It leaves room for a daily sync that starts a little earlier than the last.
+// justTried says whether a read failed less than about a day ago. It
+// leaves room for a daily sync that starts a little earlier than the last.
 func (s *Syncer) justTried(l *List) bool {
-	since := s.Now().Sub(l.Tried)
+	since := s.Now().Sub(l.tried)
 	return since >= 0 && since < 20*time.Hour
+}
+
+// TryAgain has lists whose read just failed read by the next run.
+func (s *Syncer) TryAgain() {
+	for _, l := range s.State.Lists {
+		l.tried = time.Time{}
+	}
 }
 
 // Run reads every source, finds what is already in the library and downloads
@@ -221,8 +229,7 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 		if l.Off { // dropped a moment ago
 			continue
 		}
-		// Without Fresh a person asked for this sync, so it is tried right away.
-		if s.Fresh > 0 && rests(l.Kind) > 0 && s.justTried(l) {
+		if rests(l.Kind) > 0 && s.justTried(l) {
 			continue
 		}
 		// Below zero the clock was set back since, and nothing would be read
@@ -253,12 +260,12 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 			if l.Error = err.Error(); errors.Is(err, upload.ErrSite) || errors.Is(err, upload.ErrRefused) && !onYouTube(src.Link) {
 				l.Error = upload.ErrSite.Error()
 			}
-			l.Tried = s.Now()
+			l.tried = s.Now()
 			c.Unread++
 			refused = refused || errors.Is(err, upload.ErrRefused) && onYouTube(src.Link)
 			s.Say("%s: %v", l.name(), err)
 		} else {
-			l.Error, l.Read, l.Tried = "", s.Now(), time.Time{}
+			l.Error, l.Read, l.tried = "", s.Now(), time.Time{}
 		}
 		if err == nil || part {
 			l.Title, l.Kind = title, kind
