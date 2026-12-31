@@ -17,6 +17,8 @@ Odd situations Hymnarr has met and now handles. Nearly all have an automatic tes
 
 - "Falling" and "Calling", "Part 1" and "Part 2", "Can" and "Can't"
 - Live, remix, acoustic, karaoke, instrumental, slowed, sped up and demo versions, and songs recorded again
+- An upload called "Artist - Live" or "Artist - 2015 Remaster" on a playlist, and a song in the library called just that
+- "Type A Ver." is a version, "Ven a ver." is not
 - The same words in Spanish, Portuguese, French, Italian and German
 - A film and a version in one note: `From "Film"/Instrumental`
 - Remixes by different people, and "Super Slowed" and "Ultra Slowed"

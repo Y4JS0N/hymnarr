@@ -122,7 +122,7 @@ func Prepare(s Song) Prepared {
 		tail := parse(s.Title[at[1]:], p.artists)
 		p.head, p.tail = Fold(s.Title[:at[0]]), tail
 		// "Artist - Title", but not "Artist - Live" of a song called like the artist.
-		name, _, _ := strings.Cut(dash.Split(s.Title[at[1]:], 2)[0], "(")
+		name := apart.Split(dash.Split(s.Title[at[1]:], 2)[0], 2)[0]
 		if p.head != "" && slices.Contains(p.pieces, p.head) && noteKinds(s.Title[:at[0]]) == nil &&
 			Fold(name) != "" && !noise.MatchString(name) && English(name) != "official video" && kindsOf(name) == nil {
 			p.title = tail
@@ -414,7 +414,7 @@ func (want *Prepared) reading(have *Prepared, off float64) (w, h *parsed, title 
 		}
 	}
 	// "Billy - Piano Man" by Billy is a song and no piano version of "Billy".
-	if t := want.tail; t != nil && t != w && slices.Contains(want.pieces, want.head) {
+	if t := want.tail; t != nil && t != w && slices.Contains(want.pieces, want.head) && !onlyVersion(t.called) {
 		if s := titleScore(t, have.title, off); s > title {
 			return t, have.title, s
 		}

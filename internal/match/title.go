@@ -86,6 +86,30 @@ func kindsOf(s string) []string {
 	return slices.Compact(out)
 }
 
+// around are words that stand next to one for a version, as in "Demo Version"
+// and "Extended Mix".
+var around = regexp.MustCompile(`(?i)\b(version|mix|edit|original|studio|live|and|sessions?|official|album|single|audio|video|lyrics?|hd|hq|4k|remaster(ed)?)\b`)
+
+// apart are the marks between the parts of a title.
+var apart = regexp.MustCompile(`[\x00()\[\]]+`)
+
+// onlyVersion says that nothing but version words and numbers is left, as in
+// "Live" or "2015 Remaster". That is a note on a song and no song. A title of
+// numbers or signs alone, such as "(515)", is a song.
+func onlyVersion(s string) bool {
+	whole := Fold(s)
+	parts := apart.Split(s, -1)
+	for i, p := range parts {
+		parts[i] = noise.ReplaceAllString(English(p), "")
+	}
+	s = strings.Join(parts, " ")
+	for _, v := range slices.Concat(versions, noted) {
+		s = v.re.ReplaceAllString(s, " ")
+	}
+	rest := Fold(around.ReplaceAllString(s, " "))
+	return rest != whole && strings.Trim(rest, "0123456789") == ""
+}
+
 func find(s string, among []version) []string {
 	var out []string
 	for _, v := range among {
