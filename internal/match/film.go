@@ -25,6 +25,9 @@ type movie struct {
 	noted, onlyNoted bool
 	// season says that it is a series. "Scream: Season 2" is not the film "Scream 2".
 	season bool
+	// full says that words on the soundtrack or the edition were cut off. A name
+	// in front of them is not cut short.
+	full bool
 	// numbered is how much of whole the name and its first number take up.
 	numbered int
 }
@@ -36,7 +39,7 @@ var (
 	yearOf   = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]`)
 	lastYear = regexp.MustCompile(`\s+((?:19|20)\d\d)\s*$`)
 	// soundtrack is what may stand behind a film's name.
-	soundtrack = regexp.MustCompile(`(?i)(?:\s*[(\[][^()\[\]]*\b|[\s,/:(\[–—-]+)(?:(?:original\s+)?(?:(?:motion\s+picture|series)\s+)?(?:soundtrack|ost)|original\s+(?:(?:motion\s+picture|television|tv|series|game)\s+)?score|original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album)\b.*$`)
+	soundtrack = regexp.MustCompile(`(?i)(?:\s*[(\[]an?\s[^()\[\]]*\b|[\s,/:(\[–—-]+)(?:(?:original\s+)?(?:(?:motion\s+picture|series)\s+)?(?:soundtrack|ost)|original\s+(?:(?:motion\s+picture|television|tv|series|game)\s+)?score|original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album)\b.*$`)
 	// edition may also stand in front of a subtitle: "Star Wars Special Edition: A New Hope".
 	edition = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:super\s+)?deluxe|remaster(?:ed)?|uncut|director['’]?s\s+cut|(?:expanded|extended|special|anniversary|collector['’]?s)\s+edition)\b[^:–—-]*`)
 	// partOf is the number of a film, with a word in front of it or without one:
@@ -80,6 +83,7 @@ func filmIn(title string) (f movie) {
 	add := func(s string) {
 		words = append(words, edition.ReplaceAllString(soundtrack.ReplaceAllString(s, ""), ""))
 		whole = append(whole, words[len(words)-1])
+		f.full = f.full || words[len(words)-1] != s
 	}
 	end := 0
 	for _, at := range partOf.FindAllStringSubmatchIndex(name, -1) {
@@ -115,7 +119,8 @@ func filmIn(title string) (f movie) {
 	}
 	add(last)
 	last = strings.TrimLeft(strings.TrimSpace(words[len(words)-1]), ")] ")
-	f.noted = strings.HasSuffix(last, ")") || strings.HasSuffix(last, "]")
+	// The bracket is open if "Soundtrack" was cut off in it.
+	f.noted = strings.HasSuffix(last, ")") || strings.HasSuffix(last, "]") || strings.LastIndexAny(last, "([") > strings.LastIndexAny(last, ")]")
 	f.onlyNoted = f.noted && strings.IndexAny(last, "([") == 0
 	fold := func(s ...string) string { return spellOne(strings.Join(s, " ")).spelt }
 	f.whole, f.text, f.base, f.sub = fold(whole...), fold(words...), fold(words[0]), fold(words[1:]...)
@@ -149,7 +154,7 @@ func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
 		return false
 	}
 	letters := func(s string) string { return strings.Trim(s, "0123456789") }
-	return !alike(a.text, b.text) || letters(a.text) == letters(b.text)
+	return !alike(a.text, b.text) || a.full && b.full && !sameBase(a.text, b.text) || letters(a.text) == letters(b.text)
 }
 
 // unnumbered says whether f is g without its number: "Thor: Ragnarok" is "Thor
