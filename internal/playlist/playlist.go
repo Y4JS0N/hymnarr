@@ -279,6 +279,7 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 	if refused {
 		stop = upload.ErrRefused
 	}
+	s.follow()
 	err := s.fill(ctx, sources, &c, stop)
 	return c, errors.Join(err, s.Save())
 }

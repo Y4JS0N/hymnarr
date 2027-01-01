@@ -165,6 +165,30 @@ func (s *Syncer) look(x *Song) {
 	}
 }
 
+// follow finds the files of dropped playlists that were moved or replaced since,
+// as their songs are not looked at otherwise. It asks no website.
+func (s *Syncer) follow() {
+	for _, l := range s.State.Lists {
+		if !l.Off || l.Kind != "playlist" {
+			continue
+		}
+		for _, x := range l.Songs {
+			if x.State != Here || s.Library.Has(x.Path) {
+				continue
+			}
+			path, ok := s.Library.Upload(x.ID)
+			if want := x.names(); !ok && want != nil {
+				if path, ok = s.Library.Find(*want); !ok && x.Known != nil {
+					path, _, ok = s.Library.Recorded(*want, x.Known.ID, x.Known.Sure)
+				}
+			}
+			if ok {
+				x.Path = path
+			}
+		}
+	}
+}
+
 // gone notes that a person removed the song. Nobody waits for it any more.
 func (x *Song) gone() { x.State, x.Path, x.Soon = Gone, "", false }
 

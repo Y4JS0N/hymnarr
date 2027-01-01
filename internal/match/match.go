@@ -97,6 +97,7 @@ type Prepared struct {
 	line    text     // the whole title
 	called  text     // the song's name alone
 	guests  visitors // the names in "(feat. A & B)"
+	year    string   // and its year, in `(From "Film (1978)")`
 	film    string   // the film in `(From "Film")`
 }
 
@@ -135,7 +136,10 @@ func Prepare(s Song) Prepared {
 		names = append(names, withoutTopic(a))
 	}
 	p.names, p.line, p.called = read(names...), read(s.Title), read(p.title.called)
-	p.guests, p.film = guestsIn(s.Title), filmIn(s.Title)
+	p.guests = guestsIn(s.Title)
+	p.film, p.year = filmIn(s.Title)
+	// "(With X)" is surely about a guest if X is one of the artists.
+	p.guests.with = p.guests.with && !slices.ContainsFunc(p.guests.names, func(n string) bool { return slices.Contains(p.pieces, n) })
 	return p
 }
 

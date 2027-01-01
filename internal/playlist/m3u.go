@@ -105,11 +105,13 @@ func (s *Syncer) Write(dir, up string) error {
 			name = fetch.FileName(cut(l.name(), 180-len(number)) + number)
 		}
 		taken[strings.ToLower(name)] = true
-		if l.Off { // its file stays, and so does the name
-			continue
-		}
 		path, text := filepath.Join(dir, name+".m3u"), l.M3U(s.Library, up)
 		old, err := os.ReadFile(path)
+		// The file of a dropped playlist stays, and so does the name. It only
+		// follows its songs, and none is made or taken over.
+		if l.Off && (err != nil || !strings.HasPrefix(string(old), header+mark)) {
+			continue
+		}
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:

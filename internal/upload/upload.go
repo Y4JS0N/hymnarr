@@ -64,7 +64,8 @@ func Name(title, uploader string, known Artists) Guess {
 	up := Channel(uploader)
 	title = clean(barred(title, up))
 	parts := separator.Split(title, 2)
-	if len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
+	// The dash in "Band (Live at the Park – London)" is a part of the note.
+	if len(parts) == 2 && strings.Count(parts[0], "(") <= strings.Count(parts[0], ")") && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
 		left, right := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
 		l, r := artistSign(left, up, known), artistSign(guest.Split(right, 2)[0], up, known)
 		if r > l {
@@ -93,7 +94,7 @@ func Name(title, uploader string, known Artists) Guess {
 
 // likeVersion are names of songs that begin like a version, as "Piano Man" and
 // "Live Forever" do. "Live at the Park" and "Piano Cover" are none.
-var likeVersion = regexp.MustCompile(`(?i)^(long\s+live$|cover\s+me\b|piano\s+(man|song|in\s|on\s|and\s)|live\s+(forever|and\s|your\s|my\s|it\b|like\s|for\s|a\s|to\s|in\s+the\s+moment|while\s|free\b|life\b|is\s|wire\b))`)
+var likeVersion = regexp.MustCompile(`(?i)^(long\s+live$|cover\s+me\b|piano\s+(man|song|in\s|on\s|and\s)|live\s+(forever|and\s|your\s|my\s|it\b|like\s|for\s+(the\s+moment|today|you|me)\b|a\s+(little|lie|life)\b|to\s+tell\b|in\s+the\s+moment|while\s|free\b|life\b|is\s|wire\b))`)
 
 // barred reads "Artist | Song" like "Artist - Song", if the artist is who
 // uploaded it. Behind other names a bar mostly says something about the video.

@@ -1,7 +1,7 @@
 {
   "id": "hymnarr",
   "name": "Hymnarr",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "author": "Y4JS0N",
   "description": "Needs its own helper container. Downloads the music from your Spotify and YouTube links and keeps playlists in step.",
   "long_description": "Paste a link to a playlist, album, artist or song. Hymnarr finds the songs on YouTube, tags them and files them in your music library.\n\nNothing is ever deleted, and songs you removed stay away.\n\nThe plugin itself calls no website and downloads nothing. A separate helper container, which you start yourself, does that. It calls Spotify (song lists, with your own key), YouTube and YouTube Music (search and audio), SoundCloud and Bandcamp (only for links from there), LRCLIB (lyrics), Deezer (genres) and MusicBrainz (to recognise songs that seem to be missing; -no-musicbrainz turns it off). You can send all of it through a proxy.\n\nThe helper needs Docker on a 64-bit Intel, AMD or ARM computer. Removing the plugin does not stop it; the README says how.",
@@ -10,7 +10,7 @@
     "Choose the folder both share on this plugin's page.",
     "Open Hymnarr and paste a link."
   ],
-  "whats_new": "Songs with other guests, from another film, or recorded for a show or radio session no longer count as the same song. Uploads called \"Artist | Song\" or \"Artist - Song ft. Guest\" are read correctly. Update the helper container too.",
+  "whats_new": "The file of a playlist you stopped syncing now follows songs that were moved or replaced, and leaves out songs that are gone. 0.1.17 no longer mixes up songs with other guests, films or radio sessions. Update the helper container too.",
   "category": "Downloads",
   "developers": ["Y4JS0N"],
   "licence": "AGPL-3.0",
