@@ -62,7 +62,7 @@ func Channel(s string) string { return strings.TrimSpace(channel.ReplaceAllStrin
 // uploaded it.
 func Name(title, uploader string, known Artists) Guess {
 	up := Channel(uploader)
-	title = clean(title)
+	title = clean(barred(title, up))
 	parts := separator.Split(title, 2)
 	if len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
 		left, right := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
@@ -91,6 +91,20 @@ func Name(title, uploader string, known Artists) Guess {
 	return g
 }
 
+// barred reads "Artist | Song" like "Artist - Song", if the artist is who
+// uploaded it. Behind other names a bar mostly says something about the video.
+func barred(title, uploader string) string {
+	s := bar.Split(title, 3)
+	if len(s) < 2 || separator.MatchString(s[0]) || match.Fold(s[0]) == "" || match.Fold(s[0]) != match.Fold(uploader) {
+		return title
+	}
+	song := clean(s[1])
+	if match.Fold(song) == "" || separator.MatchString(song) || match.IsNoise(song) || match.IsVersion(song) || junk.MatchString(song) || news.MatchString(song) {
+		return title
+	}
+	return s[0] + " - " + strings.Join(s[1:], " | ")
+}
+
 // remixBy is what a bracket names in front of "Remix" or behind "Remix by".
 func remixBy(title string) string {
 	if m := remixer.FindStringSubmatch(title); m != nil {
@@ -103,9 +117,11 @@ func remixBy(title string) string {
 }
 
 // artistSign is how much says that text is an artist: 2 for the uploader's
-// own name, 1 for a name in the library, 0 for nothing.
+// own name, 1 for a name in the library, 0 for nothing. Guests do not count,
+// as they stand behind the artist or behind the song.
 func artistSign(text, uploader string, known Artists) int {
 	name, _ := split(text)
+	name = guest.Split(name, 2)[0]
 	for _, n := range names(name, known) {
 		if match.Fold(n) == match.Fold(uploader) {
 			return 2

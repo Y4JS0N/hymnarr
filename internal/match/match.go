@@ -96,6 +96,8 @@ type Prepared struct {
 	names   text     // all artists
 	line    text     // the whole title
 	called  text     // the song's name alone
+	guests  []string // the names in "(feat. A & B)"
+	film    string   // the film in `(From "Film")`
 }
 
 func Prepare(s Song) Prepared {
@@ -133,17 +135,23 @@ func Prepare(s Song) Prepared {
 		names = append(names, withoutTopic(a))
 	}
 	p.names, p.line, p.called = read(names...), read(s.Title), read(p.title.called)
+	p.guests, p.film = guestsIn(s.Title), filmIn(s.Title)
 	return p
 }
 
 // called is what stands in front of the first bracket. If nothing does, as in
-// "[Untitled]", it is all but the notes on guests and the video.
+// "[Untitled]", it is all but the notes on guests, the video
+// and the version.
 func called(s string) string {
 	parts := apart.Split(s, -1)
 	if Fold(parts[0]) != "" {
 		return parts[0]
 	}
-	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return IsNoise(trim(p)) || guest.MatchString(p) }), " ")
+	parts = slices.DeleteFunc(parts, func(p string) bool { return Fold(p) == "" || IsNoise(trim(p)) || guest.MatchString(p) })
+	for len(parts) > 1 && noteKinds(trim(parts[len(parts)-1])) != nil {
+		parts = parts[:len(parts)-1]
+	}
+	return strings.Join(parts, " ")
 }
 
 var bracket = regexp.MustCompile(`[(\[][^()\[\]]*[)\]]`)
@@ -188,6 +196,9 @@ func (want *Prepared) score(have *Prepared) float64 {
 	}
 	// "Adele Karaoke" does not say in each title that Adele is not singing.
 	if a, b := want.made(have, true), have.made(want, false); !slices.Equal(a, b) && !slices.Equal(all(w.versions, a), all(h.versions, b)) {
+		s = min(s, 0.6)
+	}
+	if want.otherGuests(have) || want.otherFilm(have, off) {
 		s = min(s, 0.6)
 	}
 	// "Kings of Leon" are not Leon, and any album may have an "Intro". Only the
@@ -429,6 +440,11 @@ func (want *Prepared) reading(have *Prepared, off float64) (w, h *parsed, title 
 			return t, have.title, s
 		}
 	}
+	if t := have.tail; t != nil && t != h && slices.Contains(have.pieces, have.head) && !onlyVersion(t.called) {
+		if s := titleScore(w, t, off); s > title {
+			return w, t, s
+		}
+	}
 	return w, h, title
 }
 
@@ -471,7 +487,7 @@ func (want Prepared) SameVersion(have Prepared) (alike float64, ok bool) {
 	w, h, _ := want.reading(&have, 0)
 	artist, _ := artistScore(&want, &have)
 	ok = artist >= 0.9 && w.number == h.number && slices.Equal(want.made(&have, true), have.made(&want, false)) &&
-		slices.Equal(w.versions, h.versions) && !otherNote(w, h, 0)
+		slices.Equal(w.versions, h.versions) && !otherNote(w, h, 0) && !want.otherGuests(&have) && !want.otherFilm(&have, gap(&want, &have))
 	return ratio(w.name, h.name), ok
 }
 

@@ -12,7 +12,7 @@ import (
 )
 
 func TestName(t *testing.T) {
-	known := NewArtists([]string{"Charli xcx", "Tate McRae", "Alizée", "Simon & Garfunkel"})
+	known := NewArtists([]string{"Charli xcx", "Tate McRae", "Alizée", "Simon & Garfunkel", "Sia", "LP", "Frank Ocean", "Kanye West"})
 	for _, c := range []struct {
 		title, uploader, artists, want string
 		sure                           bool
@@ -46,6 +46,16 @@ func TestName(t *testing.T) {
 		{"Rivera - Marla (Edit de Radio)", "x", "Rivera", "Marla (Edit de Radio)", false},
 		{"Rivera (Remix de 2019)", "x", "x", "Rivera (Remix de 2019)", false},
 		{"Alizée - Gourmandises (Trilha Sonora Ao Vivo)", "Alizée", "Alizée", "Gourmandises (Trilha Sonora Ao Vivo)", true},
+		// A guest in the library does not make the song an artist.
+		{"LSD - Thunderclouds (Official Video) ft. Sia, Diplo, Labrinth", "SiaVEVO", "LSD", "Thunderclouds ft. Sia, Diplo, Labrinth", false},
+		{"PALAYE ROYALE - Line It Up feat. LP (Official Music Video)", "Sumerian Records", "PALAYE ROYALE", "Line It Up feat. LP", false},
+		{"Kanye West - No Church In The Wild ft. Frank Ocean, The-Dream", "x", "Kanye West", "No Church In The Wild ft. Frank Ocean, The-Dream", true},
+		{"Wolves - Kanye West ft. Sia", "x", "Kanye West; Sia", "Wolves", true},
+		// A bar like a dash.
+		{"Passenger | Let Her Go (Official Video)", "Passenger", "Passenger", "Let Her Go", true},
+		{"Two Door Cinema Club | What You Know | Live", "Two Door Cinema Club", "Two Door Cinema Club", "What You Know (Live)", true},
+		{"Passenger | Official Video", "Passenger", "Passenger", "Passenger", false},
+		{"Rivera | Marla", "Marla", "Marla", "Rivera", false},
 		// No artist in the title: never sure.
 		{"Black Beatles (Leo Walt Remix) | TikTok Viral Remix 2025", "NALYRO", "Leo Walt", "Black Beatles (Leo Walt Remix)", false},
 		{"Just Dance (Club Remix) @neverbadagain", "neverbadagain", "neverbadagain", "Just Dance (Club Remix)", false},

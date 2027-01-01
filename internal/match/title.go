@@ -52,10 +52,11 @@ var versions = []version{
 // noted are words that name a version only in a note, that is in brackets or
 // behind a dash. "Piano Man" and "Long Live" are just names.
 var noted = []version{
-	{"live", regexp.MustCompile(`(?i)(^live\b|\blive\s*(/.*)?$)`)},
+	{"live", regexp.MustCompile(`(?i)(^live\b|\blive\s*(/.*)?$|\blive\s+(lounge|performance|medley|tour)\b|\bin concert\b|\b(bbc|peel|studios?|deezer|spotify|radio|xfm|london|mahogany|living room)\s+sessions?\b|` +
+		`\bcolors show\b|^from the first take$|^recorded (live |in |at )|^enregistree? a )`)},
 	{"demo", regexp.MustCompile(`(?i)\bdemo\b`)},
 	{"piano", regexp.MustCompile(`(?i)\bpiano\b`)},
-	{"a cappella", regexp.MustCompile(`(?i)\ba\s?cap+ella\b`)},
+	{"a cappella", regexp.MustCompile(`(?i)\ba\s?c+ap+el+a\b`)},
 	{"orchestral", regexp.MustCompile(`(?i)\b(orchestral?|symphonic)\b`)},
 	{"new recording", regexp.MustCompile(`(?i)\b(re-?record(ed|ing)|reprise|stripped)\b`)},
 	// "Song - but you're in a bathroom" is as long as the song.
@@ -329,6 +330,11 @@ func after(name string, words int) string {
 	return ""
 }
 
+// another names a recording that is not the one on the album, though as long.
+// These words are too common in names to be a version everywhere.
+var another = regexp.MustCompile(`(?i)\b(sessions?|alternat(e|ive)|(alt\.?|master|first|second) take|take \d+|out-?takes?|demos|drumless|re-?worked|re-?imagined|remodel|refunk|interpolation|reenregistrement|excerpt|medley)\b|` +
+	`^(\S+\s+)?solo$|^(alternate|bare|naked|chilled|super loud|slow|short|long|vocals?|voice|intro|outro)$|\b(guitar|piano|harp|organ|drums?|bass|strings|vocals?)\s+only\b`)
+
 var mixed = regexp.MustCompile(`(mix(ed)?|edit|dub)$|^(house|phonk|dnb|jumpstyle|drill|trap)$`)
 
 // begins says whether long is the whole of short and then something that is no
@@ -343,6 +349,12 @@ func begins(long, short *parsed) bool {
 		return false
 	}
 	if slices.Contains(long.ends, len(short.name)) {
+		// What the rest says may still name another recording.
+		for _, part := range strings.Split(after(long.called, len(short.words)), "\x00") {
+			if another.MatchString(trim(bare(part))) {
+				return false
+			}
+		}
 		return true
 	}
 	at := 0

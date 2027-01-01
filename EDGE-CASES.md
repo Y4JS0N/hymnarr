@@ -11,6 +11,7 @@ Odd situations Hymnarr has met and now handles. Nearly all have an automatic tes
 - Other alphabets, and titles made only of signs
 - Uploads called "Artist - Title", also when the title starts like a version ("Piano Man", "Live Forever")
 - Uploads by a label whose title names an artist with a very short name, such as "ABC - Song"
+- Uploads called "Artist | Title", and "Artist - Title ft. Guest" where the guest is a known artist
 - Channel names with "- Topic", "VEVO" or "Official" added, and an artist who is really called Topic
 
 ## Different songs that look alike
@@ -22,6 +23,8 @@ Odd situations Hymnarr has met and now handles. Nearly all have an automatic tes
 - "Type A Ver." is a version, "Ven a ver." is not
 - The same words in Spanish, Portuguese, French, Italian and German
 - A film and a version in one note: `From "Film"/Instrumental`
+- The same title with other guests ("feat. Becky G" and "feat. Ayra Starr"), or from another film
+- Recordings for a show or a radio session, "Recorded in Paris", "Alternate Take", "Drumless", "(Inst.)" and "Accapella", also when they are as long as the song
 - Remixes by different people, and "Super Slowed" and "Ultra Slowed"
 - Tribute and cover acts, also when only the title names them
 - Karaoke albums that say so only in the name of the album
