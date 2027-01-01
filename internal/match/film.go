@@ -20,10 +20,12 @@ type movie struct {
 	// episode says that the number counts in a saga, whose first film may go by
 	// the bare name: "Star Wars: Episode IV" is also just "Star Wars".
 	episode bool
-	// noted says that only a note in brackets follows the number: "Dune: Part Two (Remastered)".
+	// noted says that a note in brackets ends the name: "KGF Chapter 2 (Hindi)".
 	noted bool
 	// season says that it is a series. "Scream: Season 2" is not the film "Scream 2".
 	season bool
+	// volume says that an album is counted, of a film or of a series.
+	volume bool
 }
 
 var (
@@ -35,10 +37,10 @@ var (
 	// soundtrack is what may stand behind a film's name.
 	soundtrack = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:original\s+)?(?:(?:motion\s+picture|series)\s+)?(?:soundtrack|ost)|original\s+(?:(?:motion\s+picture|television|tv|series|game)\s+)?score|original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album)\b.*$`)
 	// edition may also stand in front of a subtitle: "Star Wars Special Edition: A New Hope".
-	edition = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:super\s+)?deluxe|(?:expanded|extended|special|anniversary|collector['’]?s)\s+edition)\b[^:–—-]*`)
+	edition = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:super\s+)?deluxe|remaster(?:ed)?|uncut|director['’]?s\s+cut|(?:expanded|extended|special|anniversary|collector['’]?s)\s+edition)\b[^:–—-]*`)
 	// partOf is the number of a film, with a word in front of it or without one:
 	// "Dune: Part Two", "Camp Rock 2", "Halloween II", "Final Fantasy X-2".
-	partOf = regexp.MustCompile(`[\s:,(\[–—-](?i:(part|pt|vol|volume|chapter|season|episode))\b\.?\s*([A-Za-z]+|\d+)\b|[\s:–—-](\d{1,2}|[ivx]{2,}|[IVX]+)(?:[.-](\d+)\b|(½|\s1/2\b)|\b)`)
+	partOf = regexp.MustCompile(`[\s:,(\[–—-](?i:(part|pt|vol|volume|chapter|season|series|episode))\b\.?[\s–—-]*((?i:one|two|three|four|five|six|seven|eight|nine|ten|[ivx]+)|\d+)\b|[\s:–—-](\d{1,2}|[ivx]{2,}|[IVX]+)(?:[.-](\d+)\b|(½|\s1/2\b)|\b)`)
 	// single is a numeral that may be a mere letter, if another one is tied to it.
 	single   = regexp.MustCompile(`^[IVX]$`)
 	lettered = regexp.MustCompile(`^-\pL`)
@@ -95,8 +97,14 @@ func filmIn(title string) (f movie) {
 			f.parts = append(f.parts, 50) // "The Lion King 1½"
 		}
 		if at[2] >= 0 {
-			f.episode = f.episode || strings.EqualFold(name[at[2]:at[3]], "episode")
-			f.season = f.season || strings.EqualFold(name[at[2]:at[3]], "season")
+			switch strings.ToLower(name[at[2]:at[3]]) {
+			case "episode":
+				f.episode = true
+			case "season", "series":
+				f.season = true
+			case "vol", "volume":
+				f.volume = true
+			}
 		}
 		add(name[end:at[0]])
 		whole, end = append(whole, name[at[0]:at[1]]), at[1]
@@ -106,7 +114,7 @@ func filmIn(title string) (f movie) {
 	if y := lastYear.FindStringSubmatch(last); y != nil && len(f.parts) > 0 && f.year == 0 {
 		f.year, last = partNumber(y[1]), lastYear.ReplaceAllString(last, "")
 	}
-	f.noted = strings.IndexAny(strings.TrimSpace(last), "([") == 0
+	f.noted = strings.HasSuffix(strings.TrimSpace(last), ")")
 	add(last)
 	fold := func(s ...string) string { return spellOne(strings.Join(s, " ")).spelt }
 	f.whole, f.text, f.base, f.sub = fold(whole...), fold(words...), fold(words[0]), fold(words[1:]...)
@@ -123,7 +131,7 @@ func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
 	if a.year > 0 && b.year > 0 && max(a.year, b.year)-min(a.year, b.year) > 1 { // sites often disagree by one
 		return true
 	}
-	if a.season != b.season && len(a.parts) > 0 && len(b.parts) > 0 {
+	if a.season != b.season && !a.volume && !b.volume && len(a.parts) > 0 && len(b.parts) > 0 && a.parts[0]+b.parts[0] > 2 {
 		return true
 	}
 	if a.whole == b.whole || a.unnumbered(b) || b.unnumbered(a) {
@@ -153,7 +161,7 @@ func (f movie) unnumbered(g movie) bool {
 		return false
 	}
 	the := func(s string) string { return strings.TrimPrefix(s, "the") }
-	if front, ok := strings.CutSuffix(f.text, the(g.sub)); ok && !g.noted && len(g.sub) >= 4 && (!one || len(g.parts) == 1) && (the(front) == "" || alike(front, g.base)) {
+	if front, ok := strings.CutSuffix(f.text, the(g.sub)); ok && !(f.noted && g.noted) && len(g.sub) >= 4 && (!one || len(g.parts) == 1) && (the(front) == "" || alike(front, g.base)) {
 		return true
 	}
 	if one {
