@@ -75,6 +75,10 @@ var anywhere = phrases(
 // inNote are words that are also normal parts of a title, and name a version
 // only in brackets or behind a dash.
 var inNote = phrases(
+	// "Ven a ver." is Spanish for "come and see", but "Type A Ver." is a version.
+	[2]string{`\b(ir|ven(ga|gan|go|ir)?|vienes?|vienen|vamos|voy|vas?|van|vaya|vayan|vuelv[eo]|volver)\s+a\s+ver\.`, "$1 a ver"},
+	[2]string{`\b(para|dejame|quier[eo]s?|pued[eo]s?)\s+ver\.`, "$1 ver"},
+	[2]string{`\bver\.(\s|$)`, "version$1"},
 	[2]string{`\ben\s+(directo|direct|concierto|concert|public)\b|\bin\s+concerto\b|\bim\s+konzert\b`, "live version"},
 	[2]string{`\blive-?(version|mitschnitt|aufnahme|fassung)\b`, "live version"},
 	[2]string{`\b(voz|violao|guitarra)\s+[ey]\s+(voz|violao|guitarra)\b|\bguitare[\s-]+voix\b|\b(chitarra|voce)\s+e\s+(chitarra|voce)\b`, "acoustic"},
@@ -105,7 +109,6 @@ var inNote = phrases(
 	[2]string{`^\s*` + form + `\s+(del|do)\s+disco\s*$`, "album version"},
 	[2]string{`\b(original|kurz|neu|studio|club|film)-?fassung\b|\b(original|kurz|studio|club|film)version\b`, "$1$2 version"},
 	[2]string{`\b(versione|versao|fassung)\b`, "version"},
-	[2]string{`\bver\.(\s|$)`, "version$1"},
 	// Without the dot it is Spanish for "see".
 	[2]string{`\b(japanese|korean|chinese|english|spanish|album|single|short|full|tv)\s+ver\s*$`, "$1 version"},
 	[2]string{`^\s*((tema|musica|cancion|extrait|tire|titelsong)\s+)?(de|del|do|da|du|dal|dalla|aus\s+de[mr])\s+(la\s+)?(pelicula|filme?|novela|telenovela|serie|musical)\b`, "from the movie"},

@@ -86,6 +86,45 @@ func kindsOf(s string) []string {
 	return slices.Compact(out)
 }
 
+// around are words that stand next to one for a version, as in "Demo Version"
+// and "Extended Mix".
+var around = regexp.MustCompile(`(?i)\b(version|mix|edit|original|studio|club|live|and|sessions?|official|album|single|audio|video|lyrics?|hd|hq|4k|remaster(ed)?)\b`)
+
+// apart are the marks between the parts of a title.
+var apart = regexp.MustCompile(`[\x00()\[\]]+`)
+
+// clearly are the words that make a name of nothing but version words a note on
+// another song. All others are names of songs as well: "Stripped", "Studio 54",
+// "Piano Piano", "Karaoke".
+var clearly = regexp.MustCompile(`(?i)\b(live|demo|acoustic|unplugged|instrumental|remix|extended|slowed|sped[\s-]*up|nightcore|re-?record(ed|ing)|remaster(ed)?|version|(radio|original|album|single|studio|club)\s+(mix|edit)|bonus\s+track|deluxe|official\s+\pL+)\b`)
+
+// stillSong are songs whose name has such a word, or becomes one in English.
+var stillSong = regexp.MustCompile(`(?i)^[^\pL\d]*(live\s+(on|in)|klavier|playback)[^\pL\d]*$`)
+
+// inLanguage is a version whose note names only the language.
+var inLanguage = regexp.MustCompile(`(?i)\b(japanese|korean|chinese|mandarin|english|spanish|portuguese|french|italian|german)\s+version\b`)
+
+// onlyVersion says that nothing but version words and numbers is left, as in
+// "Live", "En Vivo" or "2015 Remaster". That is a note on a song and no song.
+func onlyVersion(s string) bool {
+	if stillSong.MatchString(s) || !clearly.MatchString(English(s)) {
+		return false
+	}
+	parts := apart.Split(s, -1)
+	for i, p := range parts {
+		e := English(p)
+		if strings.HasPrefix(e, "from ") && !noise.MatchString(p) {
+			continue // "Banda Sonora de Amor" is a name
+		}
+		parts[i] = inLanguage.ReplaceAllString(noise.ReplaceAllString(e, ""), " ")
+	}
+	s = strings.Join(parts, " ")
+	for _, v := range slices.Concat(versions, noted) {
+		s = v.re.ReplaceAllString(s, " ")
+	}
+	return strings.Trim(Fold(around.ReplaceAllString(s, " ")), "0123456789") == ""
+}
+
 func find(s string, among []version) []string {
 	var out []string
 	for _, v := range among {
