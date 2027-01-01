@@ -24,6 +24,7 @@ Odd situations Hymnarr has met and now handles. Nearly all have an automatic tes
 - The same words in Spanish, Portuguese, French, Italian and German
 - A film and a version in one note: `From "Film"/Instrumental`
 - The same title with other guests ("feat. Becky G" and "feat. Ayra Starr"), or from another film
+- One film written in two ways ("Dune: Part Two" and "Dune (Part 2)"), its sequels, and a film made again ("Godzilla" of 1998 and 2014)
 - Guests credited under another name ("Kanye West" and "Ye"): you are asked about the upload
 - Recordings for a show or a radio session, "Recorded in Paris", "Alternate Take", "Drumless", "(Inst.)" and "Accapella", also when they are as long as the song
 - Remixes by different people, and "Super Slowed" and "Ultra Slowed"
