@@ -55,3 +55,88 @@ func TestOldPairsAreComparedAgain(t *testing.T) {
 		t.Errorf("the right song is not fetched: %+v", wrong)
 	}
 }
+
+// strangers is a lab with "One (Live)" under two ids, both taken for the studio file.
+func strangers(t *testing.T) (s *Syncer, a, b *Song) {
+	make := func(id string) *Song {
+		return &Song{Track: upload.Track{Sure: true, Track: spotify.Track{ID: id, Title: "One (Live)", Artists: []string{"Band"}, Seconds: 200}}, State: Here, Path: "one"}
+	}
+	a, b = make("a"), make("b")
+	s = &Syncer{State: &State{Fetched: map[string]bool{"a": true, "b": true}, Lists: []*List{{Songs: []*Song{a}}, {Songs: []*Song{b}}}},
+		Library: library.New([]library.File{{Path: "one", Title: "One", Artists: []string{"Band"}, Seconds: 200}}),
+		Now:     time.Now, Say: t.Logf, Save: func() error { return nil }}
+	s.recall()
+	s.look(a)
+	s.look(b)
+	if !a.Strange || !b.Strange {
+		t.Fatalf("strange: %v %v", a.Strange, b.Strange)
+	}
+	return s, a, b
+}
+
+// A file a person turned down does not come back through the same song under another id.
+func TestARefusedFileStaysRefused(t *testing.T) {
+	s, a, b := strangers(t)
+	if _, err := s.Do(context.Background(), Ask{Do: Other, Song: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if s.look(a); a.State != "" || !a.Want {
+		t.Errorf("the refused file is taken again: %+v", a)
+	}
+	a.Recording, b.Recording = "r", "r"
+	if want := a.names(); s.same(a, want, "r") {
+		t.Errorf("MusicBrainz brings the refused file back: %+v", a)
+	}
+	// Another id that shares the file shares the doubt.
+	c := *b
+	c.ID, c.State, c.Path, c.Strange = "c", "", "", false
+	if s.look(&c); c.Path != "one" || !c.Strange {
+		t.Errorf("the third id: %q, strange %v", c.Path, c.Strange)
+	}
+}
+
+// Without an answer nobody can say that a song does not fit.
+func TestNoAnswerIsNoDoubt(t *testing.T) {
+	var songs []*Song
+	var files []library.File
+	for i, n := range []string{"Ocean Floor", "Winter Sun", "Long Way Home", "Little Bird", "Paper Moon"} {
+		x := &Song{Track: upload.Track{Sure: true, Track: spotify.Track{ID: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", AlbumArtist: "Band", Number: i + 1, Disc: 1, Seconds: 200 + float64(10*i)}}, State: Here, Path: n}
+		songs = append(songs, x)
+		files = append(files, library.File{Path: n, Title: n, Artists: []string{"Band"}, Album: "Rivers", Number: i + 1, Seconds: x.Seconds})
+	}
+	files[1].Title = "Зимнее солнце"
+	away := true
+	s := &Syncer{State: &State{Fetched: map[string]bool{}, Lists: []*List{{Songs: songs}}}, Library: library.New(files), Now: time.Now, Say: t.Logf, Save: func() error { return nil }}
+	s.Album = func(spotify.Track) (all []spotify.Track, err error) {
+		if away {
+			return nil, context.DeadlineExceeded
+		}
+		for _, x := range songs {
+			all = append(all, x.Track.Track)
+		}
+		return all, nil
+	}
+	s.recall()
+	for _, x := range songs {
+		x.Beside = nil
+	}
+	x := songs[1]
+	if s.look(x); x.Strange || x.Rules == match.Rules {
+		t.Errorf("no answer: strange %v, rules %d", x.Strange, x.Rules)
+	}
+	away = false
+	if s.look(x); x.Strange || x.Rules != match.Rules {
+		t.Errorf("an answer: strange %v, rules %d", x.Strange, x.Rules)
+	}
+}
+
+// The doubt is about one file and ends with it.
+func TestTheDoubtGoesWithTheFile(t *testing.T) {
+	s, a, b := strangers(t)
+	s.Library.Remove("one")
+	s.look(a)
+	s.look(b)
+	if a.State != Gone || a.Strange || b.Strange {
+		t.Errorf("%q, strange: %v %v", a.State, a.Strange, b.Strange)
+	}
+}

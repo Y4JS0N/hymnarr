@@ -102,6 +102,10 @@ func (c *Client) Album(ctx context.Context, t Track) ([]Track, error) {
 		return nil, nil
 	}
 	songs, err := c.onAlbum(ctx, album{ID: t.AlbumID})
+	var code status
+	if errors.As(err, &code) && code == http.StatusNotFound {
+		err = nil // Spotify has the album no more, which is an answer too
+	}
 	l := List{}
 	for _, s := range songs {
 		l.add(s, &album{ID: t.AlbumID, Name: t.Album, Date: t.Date, Artists: []named{{t.AlbumArtist}}})

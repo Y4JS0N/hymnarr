@@ -68,9 +68,12 @@ func (v *server) handOver() error {
 	if err := copyFiles(v.inbox, filepath.Join(to, "inbox")); err != nil {
 		return err
 	}
-	was := habits{Playlists: ".", Up: ".", TakeOver: v.takeOver, NoBrainz: v.noBrainz}
+	was := habits{NoBrainz: v.noBrainz}
+	if v.out != "" { // a folder the plugin cannot reach becomes the library
+		was.Playlists, was.Up = ".", "."
+	}
 	if in, err := filepath.Rel(v.music, v.out); v.out != "" && err == nil && filepath.IsLocal(in) {
-		was.Playlists, was.Up = in, v.up
+		was.Playlists, was.Up, was.TakeOver = in, v.up, v.takeOver // the word of the owner was for this folder only
 	}
 	if err := library.Save(filepath.Join(to, "state", habitsFile), was); err != nil {
 		return err
@@ -158,6 +161,22 @@ func (h Home) claim() {
 // ErrOtherMusic means the songs the helper knew are not in the plugin's folder.
 var ErrOtherMusic = errors.New("this is not the music folder the helper used; choose that one for the plugin on the Plugins page")
 
+// keep puts a folder that is not empty aside under a free name.
+func keep(dir string) error {
+	if err := os.Remove(dir); err == nil || errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for n := 1; ; n++ {
+		to := fmt.Sprintf("%s-before-%d", dir, n)
+		if taken, err := exists(to); err != nil {
+			return err
+		} else if !taken {
+			say("the downloads that waited here are kept in %s", to)
+			return os.Rename(dir, to)
+		}
+	}
+}
+
 func (h Home) takeIn(from string) error {
 	var known []library.File
 	b, err := os.ReadFile(filepath.Join(from, "state", "library.json"))
@@ -190,7 +209,8 @@ func (h Home) takeIn(from string) error {
 	if err := os.Rename(h.state(), before); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := os.RemoveAll(h.inbox()); err != nil {
+	// Songs of its own may still wait there, and some are kept for a person.
+	if err := keep(h.inbox()); err != nil {
 		return err
 	}
 	if err := errors.Join(os.Rename(filepath.Join(part, "inbox"), h.inbox()), os.Rename(filepath.Join(part, "state"), h.state())); err != nil {

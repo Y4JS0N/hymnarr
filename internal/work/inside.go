@@ -79,7 +79,7 @@ func (h Home) work(ctx context.Context) error {
 
 // habits are the options of a helper that the plugin goes on with.
 type habits struct {
-	Playlists string `json:"playlists"` // in the library
+	Playlists string `json:"playlists"` // in the library; none are written if empty
 	Up        string `json:"up"`
 	TakeOver  bool   `json:"take_over,omitempty"`
 	NoBrainz  bool   `json:"no_musicbrainz,omitempty"`
@@ -93,8 +93,10 @@ func (h Home) options() []string {
 	if b, err := os.ReadFile(filepath.Join(h.state(), habitsFile)); err == nil {
 		_ = json.Unmarshal(b, &was)
 	}
-	all := []string{"-file", "-inside", "-library", h.Music, "-state", h.state(), "-inbox", h.inbox(), "-desk", h.Desk(),
-		"-playlists", filepath.Join(h.Music, was.Playlists), "-up", was.Up}
+	all := []string{"-file", "-inside", "-library", h.Music, "-state", h.state(), "-inbox", h.inbox(), "-desk", h.Desk()}
+	if was.Playlists != "" {
+		all = append(all, "-playlists", filepath.Join(h.Music, was.Playlists), "-up", was.Up)
+	}
 	if _, err := os.Stat(filepath.Join(h.state(), "removed.json")); err == nil {
 		all = append(all, "-removed", "") // no folder, only what was seen in one before
 	}

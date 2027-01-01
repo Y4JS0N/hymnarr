@@ -34,7 +34,15 @@ Until 0.1.18 Hymnarr always needed a helper container. It still works as before,
 
 Links, removed songs, playlists and downloads on their way come along, and nothing is downloaded twice. The two never work at the same time. Is your helper behind a VPN? Then keep it, as the plugin does not go through that VPN.
 
-To go back, take the music folder away from the plugin first. Then delete the file `moved` in the helper's `state` folder and the file `inside` in the shared folder. The helper goes on from where it stopped, without what happened in the plugin since.
+If the helper wrote its playlists to a folder outside your music folder, the plugin writes them into the music folder from then on. It does not replace playlists you made yourself.
+
+To go back to the helper:
+
+1. Take the music folder away from the plugin, and keep the shared folder.
+2. Delete the file `moved` in the helper's `state` folder. In the shared folder, delete the file `inside` and, if it is there, the folder `moved`.
+3. Restart the helper.
+
+It goes on from where it stopped, without what happened in the plugin since. If you move to the plugin again later, downloads that still waited in the plugin are kept in `plugins/hymnarr/data/inbox-before-1` in the config folder of HolyArrs.
 
 ## With the helper
 

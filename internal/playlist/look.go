@@ -71,7 +71,7 @@ func (s *Syncer) fetched(x *Song) {
 // twin looks for a song with another id that is the same recording and was
 // fetched before. It prefers one that is still there, and else returns one
 // that is gone.
-func (s *Syncer) twin(id string, want *match.Song) (found *Song) {
+func (s *Syncer) twin(of *Song, want *match.Song) (found *Song) {
 	if want == nil {
 		return nil
 	}
@@ -81,13 +81,13 @@ func (s *Syncer) twin(id string, want *match.Song) (found *Song) {
 		if want.Seconds > 0 && p.Seconds > 0 && math.Abs(want.Seconds-p.Seconds) > 15 {
 			w.ISRC = "" // some labels give two songs one code, so the names decide
 		}
-		if s.past.ids[i] == id || w.Score(p) < match.Accept {
+		if s.past.ids[i] == of.ID || w.Score(p) < match.Accept {
 			continue
 		}
 		for _, l := range s.State.Lists {
 			for _, x := range l.Songs {
 				switch {
-				case x.ID != s.past.ids[i]:
+				case x.ID != s.past.ids[i] || of.refused(x.Path):
 				case x.State == Here && s.Library.Has(x.Path):
 					return x
 				case x.State == Got && s.waiting(x.Path):
@@ -99,6 +99,16 @@ func (s *Syncer) twin(id string, want *match.Song) (found *Song) {
 		}
 	}
 	return found
+}
+
+// refused says whether a person said that the file is another song.
+func (x *Song) refused(path string) bool { return path != "" && path == x.Wrong }
+
+// share gives x the file of the same song under another id. If that file is in
+// doubt, it is for x too.
+func (s *Syncer) share(x, twin *Song) {
+	s.here(x, twin.Path)
+	x.Strange = twin.Strange && x.Agreed != x.Path
 }
 
 // known says whether a video was ever downloaded, by this or by hand.
@@ -124,10 +134,11 @@ func (s *Syncer) look(x *Song) {
 		s.compare(x)
 		return
 	}
+	x.Strange = false // that was about a file that is gone
 	want := x.names()
 	path, ok := s.Library.Upload(x.ID)
 	if !ok && want != nil {
-		if path, ok = s.Library.Find(*want); !ok {
+		if path, ok = s.find(x, want); !ok {
 			// The file may have moved since MusicBrainz told which one it is.
 			path, ok = s.byRecording(s.Library, x, want)
 			if !ok && x.State == Here && x.Known != nil {
@@ -142,10 +153,12 @@ func (s *Syncer) look(x *Song) {
 	waits := x.State == Got && s.waiting(x.Path)
 	var twin *Song
 	if !ok && !waits {
-		twin = s.twin(x.ID, want)
+		twin = s.twin(x, want)
 		if twin != nil && twin.State == Here {
-			path, ok = twin.Path, true
-		} else if x.State != Got && s.State.Fetched[x.ID] {
+			s.share(x, twin)
+			return
+		}
+		if x.State != Got && s.State.Fetched[x.ID] {
 			twin = nil // it had its own file, which is gone
 		}
 	}
@@ -167,13 +180,22 @@ func (s *Syncer) look(x *Song) {
 }
 
 // compare looks once more at a song and its file when the rules have changed
-// since they were put together. A person decides what becomes of a pair that no
+// since they were put together. Without an answer it asks the next time. A person decides what becomes of a pair that no
 // longer fits, as a wrong guess would download songs that are there.
 func (s *Syncer) compare(x *Song) {
 	if x.Rules == match.Rules {
 		return
 	}
-	x.Rules, x.Strange = match.Rules, !s.fits(x)
+	s.unsure = false
+	if fits := s.fits(x); fits || !s.unsure {
+		x.Rules, x.Strange = match.Rules, !fits
+	}
+}
+
+// find looks for the song by its names.
+func (s *Syncer) find(x *Song, want *match.Song) (string, bool) {
+	path, ok := s.Library.Find(*want)
+	return path, ok && !x.refused(path)
 }
 
 func (s *Syncer) fits(x *Song) bool {
@@ -188,7 +210,7 @@ func (s *Syncer) fits(x *Song) bool {
 		return true
 	}
 	// It may share the file of the same song under another id.
-	if twin := s.twin(x.ID, want); twin != nil && twin.State == Here && twin.Path == x.Path && (twin.Agreed == x.Path || !twin.Filed.IsZero() || s.Library.Fits(x.Path, *twin.names())) {
+	if twin := s.twin(x, want); twin != nil && twin.State == Here && twin.Path == x.Path && (twin.Agreed == x.Path || !twin.Filed.IsZero() || s.Library.Fits(x.Path, *twin.names())) {
 		return true
 	}
 	path, ok := s.onAlbum(x)
@@ -208,12 +230,12 @@ func (s *Syncer) follow() {
 			}
 			path, ok := s.Library.Upload(x.ID)
 			if want := x.names(); !ok && want != nil {
-				if path, ok = s.Library.Find(*want); !ok && x.Known != nil {
+				if path, ok = s.find(x, want); !ok && x.Known != nil {
 					path, _, ok = s.Library.Recorded(*want, x.Known.ID, x.Known.Sure)
 				}
 			}
-			if ok {
-				x.Path = path
+			if ok && !x.refused(path) {
+				x.Path, x.Strange = path, false
 			}
 		}
 	}
@@ -266,11 +288,14 @@ func (s *Syncer) onAlbum(x *Song) (string, bool) {
 	if len(beside) < 3 {
 		return "", false
 	}
-	return s.Library.OnAlbum(x.Album, cmp.Or(x.AlbumArtist, x.Artists[0]), x.Disc, placed(x.Track.Track), beside, func() []match.Placed {
+	path, ok := s.Library.OnAlbum(x.Album, cmp.Or(x.AlbumArtist, x.Artists[0]), x.Disc, placed(x.Track.Track), beside, func() []match.Placed {
 		if s.Album == nil {
 			return nil
 		}
-		all := s.Album(x.Track.Track)
+		all, err := s.Album(x.Track.Track)
+		if err != nil { // the song counts as not found, as with any unknown name
+			s.unsure = true
+		}
 		out := near(all)
 		for _, t := range all {
 			if max(t.Disc, 1) != max(x.Disc, 1) {
@@ -281,6 +306,7 @@ func (s *Syncer) onAlbum(x *Song) (string, bool) {
 		}
 		return out
 	})
+	return path, ok && !x.refused(path)
 }
 
 func placed(t spotify.Track) match.Placed {
@@ -349,8 +375,9 @@ func (s *Syncer) same(x *Song, want *match.Song, recording string) bool {
 				}
 			}
 			switch {
+			case x.refused(y.Path):
 			case y.State == Here && s.Library.Has(y.Path):
-				s.here(x, y.Path)
+				s.share(x, y)
 				return true
 			case y.State == Got && s.waiting(y.Path):
 				got, path = true, y.Path
@@ -389,6 +416,9 @@ func (s *Syncer) byRecording(l *library.Library, x *Song, want *match.Song) (str
 	codes := slices.Clone(k.Codes)
 	for {
 		path, code, ok := l.Recorded(*want, k.ID, codes)
+		if ok && l == s.Library && x.refused(path) {
+			return "", false
+		}
 		if !ok || code == "" || slices.Contains(k.Sure, code) {
 			return path, ok
 		}
@@ -411,6 +441,7 @@ func (s *Syncer) ask(x *Song, about match.Song) (brainz.Recording, error) {
 		return brainz.Recording{}, brainz.ErrAway
 	}
 	r, err := s.Recording(about)
+	s.unsure = s.unsure || err != nil
 	if err != nil && !errors.Is(err, context.Canceled) && !s.away {
 		s.away = errors.Is(err, brainz.ErrAway)
 		s.Say("%s: %v", x.name(), err)
@@ -448,14 +479,14 @@ func (s *Syncer) lookAgain(x *Song, asked bool) {
 	if x.Link == "" || want == nil {
 		return
 	}
-	if path, ok := s.Library.Find(*want); ok {
+	if path, ok := s.find(x, want); ok {
 		s.here(x, path)
 		return
 	}
-	twin := s.twin(x.ID, want)
+	twin := s.twin(x, want)
 	switch {
 	case twin != nil && twin.State == Here:
-		s.here(x, twin.Path)
+		s.share(x, twin)
 	case asked:
 	case twin != nil && twin.State == Got:
 		s.spare(x)
@@ -480,6 +511,10 @@ func (s *Syncer) file(x *Song) error {
 		return err
 	}
 	x.State, x.Path, x.Error, x.Filed = Here, path, "", s.Now()
+	x.Strange = false
+	if x.refused(path) { // the other file is gone, and this one took its name
+		x.Wrong = ""
+	}
 	s.fetched(x)
 	s.Say("filed %s", path)
 	return nil

@@ -62,6 +62,8 @@ type Song struct {
 	// person says what is right. Agreed is the file they said is right.
 	Strange bool   `json:"strange,omitempty"`
 	Agreed  string `json:"agreed,omitempty"`
+	// Wrong is the file they said is another song, so it is never taken again.
+	Wrong string `json:"wrong,omitempty"`
 	// Beside are the other known songs of its album, for Remote.Get.
 	Beside []spotify.Track `json:"-"`
 }
@@ -149,13 +151,14 @@ type Syncer struct {
 	TakeOver bool
 
 	// Album lists all songs of the album a song is on, or none. It may be nil.
-	Album func(t spotify.Track) []spotify.Track
+	Album func(t spotify.Track) ([]spotify.Track, error)
 
 	// Recording asks MusicBrainz which recording a song is. It may be nil.
 	Recording func(want match.Song) (brainz.Recording, error)
 
-	past past
-	away bool // MusicBrainz was given up, which is said once
+	past   past
+	away   bool // MusicBrainz was given up, which is said once
+	unsure bool // a site did not answer while a pair was compared
 }
 
 // Counts sums up a run.

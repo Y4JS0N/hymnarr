@@ -64,8 +64,7 @@ func (o *options) flags(name string) *flag.FlagSet {
 func say(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) }
 
 // syncer is ready for a run once scan has read the library.
-func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
-	var sources []playlist.Source
+func (o *options) syncer() (_ *playlist.Syncer, sources []playlist.Source, err error) {
 	for _, file := range o.lists {
 		b, err := os.ReadFile(file)
 		if err != nil {
@@ -80,10 +79,14 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 	if o.up == ".." && o.out != "" && filepath.Clean(o.out) == filepath.Clean(o.music) {
 		o.up = "." // the files lie in the library itself, so nothing is above them
 	}
-	var err error
 	if o.lock, err = alone(o.state); err != nil {
 		return nil, nil, err
 	}
+	defer func() {
+		if err != nil { // the plugin tries again in the same process
+			o.lock.Close()
+		}
+	}()
 	memory := filepath.Join(o.state, "sync.json")
 	st, err := playlist.Load(memory)
 	if err != nil {
@@ -145,11 +148,7 @@ func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Art
 		o.spotify = sp
 	}
 	g.Album = o.spotify.Album // it remembers the albums it read
-	s.Album = func(t spotify.Track) []spotify.Track {
-		// Without the list the song counts as not found, as with any unknown name.
-		all, _ := o.spotify.Album(ctx, t)
-		return all
-	}
+	s.Album = func(t spotify.Track) ([]spotify.Track, error) { return o.spotify.Album(ctx, t) }
 	if !o.noBrainz {
 		mb := &brainz.Client{HTTP: g.HTTP}
 		s.Recording = func(want match.Song) (brainz.Recording, error) { return mb.Of(ctx, want) }

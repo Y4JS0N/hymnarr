@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Y4JS0N/hymnarr/internal/desk"
@@ -95,6 +96,7 @@ func TestTheWorkMovesIntoThePlugin(t *testing.T) {
 	}
 	v.status.Moved = false
 	v.publish()
+	put(t, filepath.Join(h.inbox(), "already here/Kept.opus"), "kept")
 	begins(t, h, false, nil)
 	if err := v.handOver(); err != nil {
 		t.Fatal(err)
@@ -102,6 +104,11 @@ func TestTheWorkMovesIntoThePlugin(t *testing.T) {
 	begins(t, h, true, nil)
 	if st, err := playlist.Load(filepath.Join(h.state(), "sync.json")); err != nil || !st.Fetched["x"] || st.Fetched["old"] {
 		t.Errorf("the second move: %v", err)
+	}
+	for _, name := range []string{"Band - Two.opus", "already here/Kept.opus"} {
+		if kept, _ := exists(h.inbox() + "-before-1/" + name); !kept {
+			t.Errorf("%s, which waited in the plugin, is gone", name)
+		}
 	}
 	// The helper's own state is still there, but it is told not to use it.
 	if err := desk.SaveSettings(h.Shared, desk.Settings{Hours: 24}); err != nil {
@@ -145,5 +152,43 @@ func TestAHelperThatCannotMove(t *testing.T) {
 	}
 	if v.notes(context.Background()); v.leaves || v.status.Answers["aaaaaaaa"] == "" {
 		t.Errorf("it leaves: %v, %q", v.leaves, v.status.Answers)
+	}
+}
+
+// The owner let the helper replace playlists in its own folder, and in no other.
+func TestTakeOverStaysWithItsFolder(t *testing.T) {
+	for out, want := range map[string]string{"": "", "lists": ".", "music/lists": "lists"} {
+		dir := t.TempDir()
+		h := Home{Data: t.TempDir(), Music: filepath.Join(dir, "music"), Shared: t.TempDir()}
+		put(t, filepath.Join(h.Music, "One.opus"), "x")
+		v := &server{desk: h.Shared, options: options{state: t.TempDir(), inbox: t.TempDir(), music: h.Music, filing: true, takeOver: true}}
+		if out != "" {
+			v.out = filepath.Join(dir, out)
+		}
+		v.Syncer = &playlist.Syncer{State: &playlist.State{}, Save: func() error { return nil }}
+		if err := v.handOver(); err != nil {
+			t.Fatal(err)
+		}
+		begins(t, h, true, nil)
+		got := h.options()
+		if slices.Contains(got, "-take-over") != (want == "lists") {
+			t.Errorf("%q: take over: %q", out, got)
+		}
+		if i := slices.Index(got, "-playlists"); (i < 0) != (want == "") || i >= 0 && got[i+1] != filepath.Join(h.Music, want) {
+			t.Errorf("%q: playlists: %q", out, got)
+		}
+	}
+}
+
+// The plugin tries again in one process, so a lock left behind would hide the cause.
+func TestADamagedMemoryIsNamedEachTime(t *testing.T) {
+	defer route.Use("")
+	state := t.TempDir()
+	put(t, filepath.Join(state, "sync.json"), "{")
+	for range 2 {
+		err := serve(context.Background(), []string{"-inside", "-state", state, "-inbox", t.TempDir(), "-desk", t.TempDir(), "-library", t.TempDir()}, nil)
+		if err == nil || !strings.Contains(err.Error(), "sync.json") {
+			t.Errorf("%v", err)
+		}
 	}
 }

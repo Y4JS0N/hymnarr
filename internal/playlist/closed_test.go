@@ -167,11 +167,11 @@ func TestASongIsKnownByItsPlaceOnTheAlbum(t *testing.T) {
 	files[2].Title = "Schwanensee"
 	l := newLab(t, songs...)
 	l.Library = library.New(files)
-	l.Album = func(spotify.Track) (all []spotify.Track) {
+	l.Album = func(spotify.Track) (all []spotify.Track, err error) {
 		for _, x := range songs {
 			all = append(all, x.Track)
 		}
-		return all
+		return all, nil
 	}
 	if asked, c := l.run(t, nil); asked != "" || c.Here != 5 {
 		t.Errorf("asked for %q: %+v", asked, c)
