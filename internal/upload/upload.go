@@ -62,11 +62,11 @@ func Channel(s string) string { return strings.TrimSpace(channel.ReplaceAllStrin
 // uploaded it.
 func Name(title, uploader string, known Artists) Guess {
 	up := Channel(uploader)
-	title = clean(title)
+	title = clean(barred(title, up))
 	parts := separator.Split(title, 2)
 	if len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
 		left, right := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-		l, r := artistSign(left, up, known), artistSign(right, up, known)
+		l, r := artistSign(left, up, known), artistSign(guest.Split(right, 2)[0], up, known)
 		if r > l {
 			// "Song (unreleased) - Artist (demo)": the notes belong to the song.
 			name, notes := split(right)
@@ -89,6 +89,33 @@ func Name(title, uploader string, known Artists) Guess {
 		g.Why = "the title names only who remixed it"
 	}
 	return g
+}
+
+// likeVersion are names of songs that begin like a version, as "Piano Man" and
+// "Live Forever" do. "Live at the Park" and "Piano Cover" are none.
+var likeVersion = regexp.MustCompile(`(?i)^(long\s+live$|cover\s+me\b|piano\s+(man|song|in\s|on\s|and\s)|live\s+(forever|and\s|your\s|my\s|it\b|like\s|for\s|a\s|to\s|in\s+the\s+moment|while\s|free\b|life\b|is\s|wire\b))`)
+
+// barred reads "Artist | Song" like "Artist - Song", if the artist is who
+// uploaded it. Behind other names a bar mostly says something about the video.
+func barred(title, uploader string) string {
+	s := bar.Split(title, 3)
+	if len(s) < 2 || separator.MatchString(s[0]) || match.Fold(s[0]) == "" || match.Fold(s[0]) != match.Fold(uploader) {
+		return title
+	}
+	song := clean(s[1])
+	// "Artist | Song - Live"
+	if at := separator.FindStringIndex(song); at != nil {
+		if note := song[at[1]:]; match.IsNoise(note) {
+			song, s[1] = song[:at[0]], song[:at[0]]
+		} else if match.IsVersion(note) {
+			song = song[:at[0]]
+		}
+	}
+	song, _ = split(song)
+	if match.Fold(song) == "" || separator.MatchString(song) || match.IsNoise(song) || match.OnlyVersion(song) || match.IsVersion(song) && !likeVersion.MatchString(song) || junk.MatchString(song) || news.MatchString(song) {
+		return title
+	}
+	return s[0] + " - " + strings.Join(s[1:], " | ")
 }
 
 // remixBy is what a bracket names in front of "Remix" or behind "Remix by".

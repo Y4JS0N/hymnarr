@@ -82,6 +82,7 @@ var inNote = phrases(
 	[2]string{`\ben\s+(directo|direct|concierto|concert|public)\b|\bin\s+concerto\b|\bim\s+konzert\b`, "live version"},
 	[2]string{`\blive-?(version|mitschnitt|aufnahme|fassung)\b`, "live version"},
 	[2]string{`\b(voz|violao|guitarra)\s+[ey]\s+(voz|violao|guitarra)\b|\bguitare[\s-]+voix\b|\b(chitarra|voce)\s+e\s+(chitarra|voce)\b`, "acoustic"},
+	[2]string{`\binst(\.|\s*$)`, "instrumental "},
 	[2]string{`\b(sin|sem)\s+voz\b|\bsans\s+(voix|paroles)\b|\bsenza\s+voce\b|\bohne\s+gesang\b|\bplayback\b|\bbase\s+musicale\b`, "instrumental"},
 	[2]string{`\b(acelerad[oa]|acceleree?|accelerat[oa]|velocizzat[oa]|beschleunigt)\b`, "sped up"},
 	[2]string{`\b(ralentizad[oa]|desacelerad[oa]|ralentie?|rallentat[oa]|verlangsamt)\b`, "slowed"},

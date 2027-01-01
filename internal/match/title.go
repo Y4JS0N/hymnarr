@@ -52,10 +52,11 @@ var versions = []version{
 // noted are words that name a version only in a note, that is in brackets or
 // behind a dash. "Piano Man" and "Long Live" are just names.
 var noted = []version{
-	{"live", regexp.MustCompile(`(?i)(^live\b|\blive\s*(/.*)?$)`)},
+	{"live", regexp.MustCompile(`(?i)(^live\b|\blive\s*(/.*)?$|\blive\s+(lounge|performance|medley|tour)\b|\bin concert\b|\b(bbc|peel|studios?|deezer|spotify|radio|xfm|london|mahogany|living room)\s+sessions?\b|` +
+		`\bcolors show\b|^from the first take$|^recorded (live |in |at )|^enregistree? a )`)},
 	{"demo", regexp.MustCompile(`(?i)\bdemo\b`)},
 	{"piano", regexp.MustCompile(`(?i)\bpiano\b`)},
-	{"a cappella", regexp.MustCompile(`(?i)\ba\s?cap+ella\b`)},
+	{"a cappella", regexp.MustCompile(`(?i)\ba\s?c+ap+el+a\b`)},
 	{"orchestral", regexp.MustCompile(`(?i)\b(orchestral?|symphonic)\b`)},
 	{"new recording", regexp.MustCompile(`(?i)\b(re-?record(ed|ing)|reprise|stripped)\b`)},
 	// "Song - but you're in a bathroom" is as long as the song.
@@ -124,6 +125,10 @@ func onlyVersion(s string) bool {
 	}
 	return strings.Trim(Fold(around.ReplaceAllString(s, " ")), "0123456789") == ""
 }
+
+// OnlyVersion says whether a text names a version and no song, such as "Live" or
+// "Acoustic Version".
+func OnlyVersion(s string) bool { return onlyVersion(s) }
 
 func find(s string, among []version) []string {
 	var out []string
@@ -305,7 +310,8 @@ func (p *parsed) without(artist string) (*parsed, bool) {
 					q.ends = append(q.ends, e-at)
 				}
 			}
-			q.respell(after(p.called, i))
+			q.called = after(p.called, i)
+			q.respell(q.called)
 			return &q, true
 		}
 		if at += len(w); at > len(artist) || !strings.HasPrefix(artist[at-len(w):], w) {
@@ -329,6 +335,11 @@ func after(name string, words int) string {
 	return ""
 }
 
+// another names a recording that is not the one on the album, though as long.
+// These words are too common in names to be a version everywhere.
+var another = regexp.MustCompile(`(?i)\b(sessions?|alternate|alternative (version|take|mix|edit|recording)|(alt\.?|master|first|second) take|take \d+|out-?takes?|demos|drumless|re-?worked|re-?imagined|remodel|refunk|interpolation|reenregistrement|excerpt|medley)\b|` +
+	`^(\S+\s+)?solo$|^(alternate|bare|naked|chilled|super loud|slow|short|long|vocals?|voice|intro|outro)$|\b(guitar|piano|harp|organ|drums?|bass|strings|vocals?)\s+only\b`)
+
 var mixed = regexp.MustCompile(`(mix(ed)?|edit|dub)$|^(house|phonk|dnb|jumpstyle|drill|trap)$`)
 
 // begins says whether long is the whole of short and then something that is no
@@ -343,6 +354,16 @@ func begins(long, short *parsed) bool {
 		return false
 	}
 	if slices.Contains(long.ends, len(short.name)) {
+		// What the rest says may still name another recording.
+		words := 0 // "Bye-Bye Love" has fewer than "Bye Bye Love"
+		for n := 0; n < len(short.name); words++ {
+			n += len(long.words[words])
+		}
+		for _, part := range strings.Split(after(long.called, words), "\x00") {
+			if another.MatchString(trim(bare(part))) {
+				return false
+			}
+		}
 		return true
 	}
 	at := 0

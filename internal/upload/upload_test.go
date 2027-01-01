@@ -12,7 +12,7 @@ import (
 )
 
 func TestName(t *testing.T) {
-	known := NewArtists([]string{"Charli xcx", "Tate McRae", "Alizée", "Simon & Garfunkel"})
+	known := NewArtists([]string{"Charli xcx", "Tate McRae", "Alizée", "Simon & Garfunkel", "Sia", "LP", "Frank Ocean", "Kanye West"})
 	for _, c := range []struct {
 		title, uploader, artists, want string
 		sure                           bool
@@ -46,6 +46,31 @@ func TestName(t *testing.T) {
 		{"Rivera - Marla (Edit de Radio)", "x", "Rivera", "Marla (Edit de Radio)", false},
 		{"Rivera (Remix de 2019)", "x", "x", "Rivera (Remix de 2019)", false},
 		{"Alizée - Gourmandises (Trilha Sonora Ao Vivo)", "Alizée", "Alizée", "Gourmandises (Trilha Sonora Ao Vivo)", true},
+		// A guest in the library does not make the song an artist.
+		{"LSD - Thunderclouds (Official Video) ft. Sia, Diplo, Labrinth", "SiaVEVO", "LSD", "Thunderclouds ft. Sia, Diplo, Labrinth", false},
+		{"PALAYE ROYALE - Line It Up feat. LP (Official Music Video)", "Sumerian Records", "PALAYE ROYALE", "Line It Up feat. LP", false},
+		{"Kanye West - No Church In The Wild ft. Frank Ocean, The-Dream", "x", "Kanye West", "No Church In The Wild ft. Frank Ocean, The-Dream", true},
+		{"Wolves - Kanye West ft. Sia", "x", "Kanye West; Sia", "Wolves", true},
+		// Behind the left name it does.
+		{"Marla feat. Sia - Kanye West", "x", "Marla; Sia", "Kanye West", true},
+		{"Marla feat. Sia - Flames", "x", "Marla; Sia", "Flames", true},
+		{"Marla feat. Sia - Flames", "SiaVEVO", "Marla; Sia", "Flames", true},
+		// A bar like a dash.
+		{"Passenger | Let Her Go (Official Video)", "Passenger", "Passenger", "Let Her Go", true},
+		{"Two Door Cinema Club | What You Know | Live", "Two Door Cinema Club", "Two Door Cinema Club", "What You Know (Live)", true},
+		{"Passenger | Let Her Go (Acoustic)", "Passenger", "Passenger", "Let Her Go (Acoustic)", true},
+		{"Passenger | Let Her Go (Someone Remix)", "Passenger", "Passenger", "Let Her Go (Someone Remix)", true},
+		{"Passenger | Piano Man", "Passenger", "Passenger", "Piano Man", true},
+		{"Passenger | Live Forever (Official Video)", "Passenger", "Passenger", "Live Forever", true},
+		{"Passenger | Let Her Go - Live", "Passenger", "Passenger", "Let Her Go - Live", true},
+		{"Passenger | Let Her Go – Live at the Park", "Passenger", "Passenger", "Let Her Go – Live at the Park", true},
+		{"Passenger | Let Her Go - Official Video", "Passenger", "Passenger", "Let Her Go", true},
+		{"Passenger | Long Live", "Passenger", "Passenger", "Long Live", true},
+		{"Passenger | Cover Me", "Passenger", "Passenger", "Cover Me", true},
+		{"Passenger | Live at the Park", "Passenger", "Passenger", "Passenger (Live at the Park)", false},
+		{"Passenger | Acoustic Version", "Passenger", "Passenger", "Passenger (Acoustic Version)", false},
+		{"Passenger | Official Video", "Passenger", "Passenger", "Passenger", false},
+		{"Rivera | Marla", "Marla", "Marla", "Rivera", false},
 		// No artist in the title: never sure.
 		{"Black Beatles (Leo Walt Remix) | TikTok Viral Remix 2025", "NALYRO", "Leo Walt", "Black Beatles (Leo Walt Remix)", false},
 		{"Just Dance (Club Remix) @neverbadagain", "neverbadagain", "neverbadagain", "Just Dance (Club Remix)", false},
