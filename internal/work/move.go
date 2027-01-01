@@ -130,8 +130,12 @@ func (h Home) Begin() (bool, error) {
 		return true, nil
 	}
 	// Without this note the owner may have gone back to the helper since.
-	if begun, err := exists(filepath.Join(h.Shared, insideNote)); begun || err != nil {
-		if begun, err = exists(h.state()); begun || err != nil {
+	noted, err := exists(filepath.Join(h.Shared, insideNote))
+	if err != nil {
+		return false, err
+	}
+	if noted {
+		if begun, err := exists(h.state()); begun || err != nil {
 			return begun, err
 		}
 	}
@@ -139,6 +143,9 @@ func (h Home) Begin() (bool, error) {
 	done, err := exists(filepath.Join(from, movedDone))
 	if err != nil {
 		return false, err
+	}
+	if !done && noted {
+		return true, nil // it worked here, but all it knew is gone, as after a new installation
 	}
 	if !done {
 		s, err := desk.Read(h.Shared)
@@ -189,34 +196,35 @@ func (h Home) takeIn(from string) error {
 	if !library.There(h.Music, known) {
 		return ErrOtherMusic
 	}
-	part := filepath.Join(h.Data, "arriving")
-	if err := os.RemoveAll(part); err != nil {
-		return err
-	}
-	for _, dir := range []string{"state", "inbox"} {
-		if err := os.MkdirAll(filepath.Join(part, dir), 0o755); err != nil {
+	// Older systems let a plugin rename files only within one folder.
+	const part = "-arriving"
+	for dir, to := range map[string]string{"state": h.state() + part, "inbox": h.inbox() + part} {
+		if err := errors.Join(os.RemoveAll(to), os.MkdirAll(to, 0o755)); err != nil {
 			return err
 		}
-		if err := copyFiles(filepath.Join(from, dir), filepath.Join(part, dir)); err != nil {
+		if err := copyFiles(filepath.Join(from, dir), to); err != nil {
 			return err
 		}
 	}
 	// What the plugin remembers from before the owner went back to the helper is old.
-	before := h.state() + "-before"
-	if err := os.RemoveAll(before); err != nil {
+	if old, err := exists(h.state()); err != nil {
 		return err
-	}
-	if err := os.Rename(h.state(), before); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	} else if old {
+		before := h.state() + "-before"
+		if err := errors.Join(os.RemoveAll(before), os.Rename(h.state(), before)); err != nil {
+			return err
+		}
 	}
 	// Songs of its own may still wait there, and some are kept for a person.
 	if err := keep(h.inbox()); err != nil {
 		return err
 	}
-	if err := errors.Join(os.Rename(filepath.Join(part, "inbox"), h.inbox()), os.Rename(filepath.Join(part, "state"), h.state())); err != nil {
+	if err := os.Rename(h.inbox()+part, h.inbox()); err != nil {
 		return err
 	}
-	_ = os.Remove(part)
+	if err := os.Rename(h.state()+part, h.state()); err != nil { // last, as Begin looks for it
+		return err
+	}
 	h.claim()
 	_ = os.RemoveAll(from) // only a copy
 	return nil

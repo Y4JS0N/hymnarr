@@ -140,3 +140,26 @@ func TestTheDoubtGoesWithTheFile(t *testing.T) {
 		t.Errorf("%q, strange: %v %v", a.State, a.Strange, b.Strange)
 	}
 }
+
+// A dropped link is never compared, so its pair is no proof for a new song.
+func TestATwinIsComparedFirst(t *testing.T) {
+	s, a, b := strangers(t)
+	s.State.Lists[0].Off = true
+	a.Rules, a.Strange = 0, false
+	b.State, b.Path, b.Rules, b.Strange = "", "", 0, false
+	if s.look(b); b.Path != "one" || !b.Strange {
+		t.Errorf("%q, strange %v", b.Path, b.Strange)
+	}
+}
+
+// Only the file that was there is refused, not the right one in its place.
+func TestTheRightFileUnderTheRefusedName(t *testing.T) {
+	s, a, _ := strangers(t)
+	if _, err := s.Do(context.Background(), Ask{Do: Other, Song: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Library = library.New([]library.File{{Path: "one", Title: "One (Live)", Artists: []string{"Band"}, Seconds: 200}})
+	if s.look(a); a.State != Here || a.Path != "one" || a.Wrong != "" {
+		t.Errorf("%q, %q, refused %q", a.State, a.Path, a.Wrong)
+	}
+}

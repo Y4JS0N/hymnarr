@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Y4JS0N/hymnarr/internal/child"
 	"github.com/Y4JS0N/hymnarr/internal/desk"
 	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
@@ -75,7 +77,7 @@ func TestTheWorkMovesIntoThePlugin(t *testing.T) {
 	begins(t, h, true, nil)
 	begins(t, h, true, nil)
 	for path, want := range map[string]bool{"state/sync.json": true, "state/library.json": true, "state/removed.json": true, "state/" + movedNote: false,
-		"inbox/Band - Two.opus": true, "inbox/.got-2.json": true, "inbox/already here": false, "arriving": false} {
+		"inbox/Band - Two.opus": true, "inbox/.got-2.json": true, "inbox/already here": false, "inbox-arriving": false, "state-arriving": false} {
 		if got, _ := exists(filepath.Join(h.Data, path)); got != want {
 			t.Errorf("%s: %v", path, got)
 		}
@@ -110,6 +112,10 @@ func TestTheWorkMovesIntoThePlugin(t *testing.T) {
 			t.Errorf("%s, which waited in the plugin, is gone", name)
 		}
 	}
+	// The plugin was removed and installed again: it begins anew.
+	lost := h
+	lost.Data = t.TempDir()
+	begins(t, lost, true, nil)
 	// The helper's own state is still there, but it is told not to use it.
 	if err := desk.SaveSettings(h.Shared, desk.Settings{Hours: 24}); err != nil {
 		t.Fatal(err)
@@ -190,5 +196,31 @@ func TestADamagedMemoryIsNamedEachTime(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "sync.json") {
 			t.Errorf("%v", err)
 		}
+	}
+}
+
+// The page shows a status only if its version is new.
+func TestEachErrorHasItsVersion(t *testing.T) {
+	old := child.Start
+	child.Start = func(name string, args []string) (string, []string, []string) { return name, args, nil } // so nothing is unpacked
+	defer func() { child.Start = old }()
+	said := func(damage string) desk.Status {
+		h := Home{Data: t.TempDir(), Music: t.TempDir()}
+		put(t, filepath.Join(h.state(), "sync.json"), damage)
+		ctx, stop := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { Inside(ctx, h); close(done) }()
+		defer func() { stop(); <-done }()
+		for range 500 {
+			if s, err := desk.Read(h.Desk()); err == nil && s.Error != "" {
+				return s
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("no error is shown")
+		return desk.Status{}
+	}
+	if a, b := said("{"), said("[]"); a.Error == b.Error || a.Version == b.Version || a.Version == "1" {
+		t.Errorf("%q has version %s, %q has %s", a.Error, a.Version, b.Error, b.Version)
 	}
 }

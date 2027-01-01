@@ -101,14 +101,23 @@ func (s *Syncer) twin(of *Song, want *match.Song) (found *Song) {
 	return found
 }
 
-// refused says whether a person said that the file is another song.
+// refused says whether a person said that the file is another song. That is for
+// guesses only: if the names or the id of a file fit, it is another file by now.
 func (x *Song) refused(path string) bool { return path != "" && path == x.Wrong }
 
+// replaced forgets the refused file once the right one has its place.
+func (x *Song) replaced() {
+	if x.refused(x.Path) {
+		x.Wrong = ""
+	}
+}
+
 // share gives x the file of the same song under another id. If that file is in
-// doubt, it is for x too.
+// doubt, it is for x too. Songs of dropped links were maybe never compared.
 func (s *Syncer) share(x, twin *Song) {
+	s.compare(twin)
 	s.here(x, twin.Path)
-	x.Strange = twin.Strange && x.Agreed != x.Path
+	x.Rules, x.Strange = twin.Rules, twin.Strange && x.Agreed != x.Path
 }
 
 // known says whether a video was ever downloaded, by this or by hand.
@@ -138,7 +147,7 @@ func (s *Syncer) look(x *Song) {
 	want := x.names()
 	path, ok := s.Library.Upload(x.ID)
 	if !ok && want != nil {
-		if path, ok = s.find(x, want); !ok {
+		if path, ok = s.Library.Find(*want); !ok {
 			// The file may have moved since MusicBrainz told which one it is.
 			path, ok = s.byRecording(s.Library, x, want)
 			if !ok && x.State == Here && x.Known != nil {
@@ -192,12 +201,6 @@ func (s *Syncer) compare(x *Song) {
 	}
 }
 
-// find looks for the song by its names.
-func (s *Syncer) find(x *Song, want *match.Song) (string, bool) {
-	path, ok := s.Library.Find(*want)
-	return path, ok && !x.refused(path)
-}
-
 func (s *Syncer) fits(x *Song) bool {
 	want := x.names()
 	if want == nil || !x.Filed.IsZero() || x.Named || x.Agreed == x.Path || s.Library.Fits(x.Path, *want) {
@@ -230,11 +233,12 @@ func (s *Syncer) follow() {
 			}
 			path, ok := s.Library.Upload(x.ID)
 			if want := x.names(); !ok && want != nil {
-				if path, ok = s.find(x, want); !ok && x.Known != nil {
+				if path, ok = s.Library.Find(*want); !ok && x.Known != nil {
 					path, _, ok = s.Library.Recorded(*want, x.Known.ID, x.Known.Sure)
+					ok = ok && !x.refused(path)
 				}
 			}
-			if ok && !x.refused(path) {
+			if ok {
 				x.Path, x.Strange = path, false
 			}
 		}
@@ -458,6 +462,7 @@ func (s *Syncer) here(x *Song, path string) {
 	x.State, x.Path, x.Error, x.Offer, x.Next = Here, path, "", nil, time.Time{}
 	x.Want, x.Soon, x.Pick = false, false, ""
 	x.Rules, x.Strange = match.Rules, false
+	x.replaced()
 	s.fetched(x)
 }
 
@@ -479,7 +484,7 @@ func (s *Syncer) lookAgain(x *Song, asked bool) {
 	if x.Link == "" || want == nil {
 		return
 	}
-	if path, ok := s.find(x, want); ok {
+	if path, ok := s.Library.Find(*want); ok {
 		s.here(x, path)
 		return
 	}
@@ -512,9 +517,7 @@ func (s *Syncer) file(x *Song) error {
 	}
 	x.State, x.Path, x.Error, x.Filed = Here, path, "", s.Now()
 	x.Strange = false
-	if x.refused(path) { // the other file is gone, and this one took its name
-		x.Wrong = ""
-	}
+	x.replaced()
 	s.fetched(x)
 	s.Say("filed %s", path)
 	return nil

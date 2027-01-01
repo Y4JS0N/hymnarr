@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"hash/crc32"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,7 +44,8 @@ func Inside(ctx context.Context, h Home) {
 			return
 		}
 		say("%v", err)
-		h.tell(&desk.Status{Version: "1", Error: err.Error()})
+		// An open page shows only what has another version.
+		h.tell(&desk.Status{Version: fmt.Sprintf("%x", crc32.ChecksumIEEE([]byte(err.Error()))), Error: err.Error()})
 		select {
 		case <-ctx.Done():
 			return

@@ -42,7 +42,7 @@ To go back to the helper:
 2. Delete the file `moved` in the helper's `state` folder. In the shared folder, delete the file `inside` and, if it is there, the folder `moved`.
 3. Restart the helper.
 
-It goes on from where it stopped, without what happened in the plugin since. If you move to the plugin again later, downloads that still waited in the plugin are kept in `plugins/hymnarr/data/inbox-before-1` in the config folder of HolyArrs.
+It goes on from where it stopped, without what happened in the plugin since. If you remove the plugin, its links and its list of removed songs are gone; go back to the helper this way and move again to get the helper's back. If you move to the plugin again later, downloads that still waited in the plugin are kept in `plugins/hymnarr/data/inbox-before-1` in the config folder of HolyArrs.
 
 ## With the helper
 
