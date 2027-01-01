@@ -93,14 +93,28 @@ var around = regexp.MustCompile(`(?i)\b(version|mix|edit|original|studio|live|an
 // apart are the marks between the parts of a title.
 var apart = regexp.MustCompile(`[\x00()\[\]]+`)
 
+// oneWord are version words that are also the whole name of well-known songs.
+// Nobody names just the artist and "Stripped" to speak of another song.
+var oneWord = regexp.MustCompile(`(?i)^(audio|video|lyrics?|clean|explicit|cover|stripped|reprise|piano|klavier|flip|reverb|techno|tekk?|hardstyle|bootleg|mashup)$`)
+
+// inLanguage is a version whose note names only the language.
+var inLanguage = regexp.MustCompile(`(?i)\b(japanese|korean|chinese|mandarin|english|spanish|portuguese|french|italian|german)\s+version\b`)
+
 // onlyVersion says that nothing but version words and numbers is left, as in
-// "Live" or "2015 Remaster". That is a note on a song and no song. A title of
-// numbers or signs alone, such as "(515)", is a song.
+// "Live", "En Vivo" or "2015 Remaster". That is a note on a song and no song. A
+// title of numbers or signs alone, such as "(515)", is a song.
 func onlyVersion(s string) bool {
+	if oneWord.MatchString(trim(s)) {
+		return false
+	}
 	whole := Fold(s)
 	parts := apart.Split(s, -1)
 	for i, p := range parts {
-		parts[i] = noise.ReplaceAllString(English(p), "")
+		e := English(p)
+		if strings.HasPrefix(e, "from ") && !noise.MatchString(p) {
+			continue // "Banda Sonora de Amor" is a name
+		}
+		parts[i] = inLanguage.ReplaceAllString(noise.ReplaceAllString(e, ""), " ")
 	}
 	s = strings.Join(parts, " ")
 	for _, v := range slices.Concat(versions, noted) {
