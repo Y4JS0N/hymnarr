@@ -404,7 +404,7 @@ func (want *Prepared) reading(have *Prepared, off float64) (w, h *parsed, title 
 		if f == "" {
 			continue
 		}
-		if cut, ok := w.without(f); ok && (want.tail == nil || !onlyVersion(want.tail.called)) {
+		if cut, ok := w.without(f); ok && (want.head != f || want.tail == nil || !onlyVersion(want.tail.called)) {
 			title = max(title, titleScore(cut, h, off))
 		}
 		if have.tail != nil && (strings.HasPrefix(have.head, f) || len(f) >= 4 && strings.Contains(have.head, f)) {
