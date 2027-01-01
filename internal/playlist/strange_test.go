@@ -227,3 +227,15 @@ func TestTheDownloadStaysWithoutAnAnswer(t *testing.T) {
 		t.Errorf("%q, %q, rules %d", x.State, x.Path, a.Rules)
 	}
 }
+
+// What proves the file for one id proves it for the other.
+func TestTheProofOfAnotherID(t *testing.T) {
+	s, a, b := strangers(t)
+	s.Library = library.New([]library.File{{Path: "one", Title: "Зимнее солнце", Artists: []string{"Band"}, Seconds: 200, Spotify: "b"}})
+	a.Rules, b.Rules = 0, 0
+	s.look(a)
+	s.look(b)
+	if a.Strange || b.Strange {
+		t.Errorf("strange: %v %v", a.Strange, b.Strange)
+	}
+}

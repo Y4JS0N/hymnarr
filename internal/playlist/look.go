@@ -203,7 +203,32 @@ func (s *Syncer) compare(x *Song) {
 
 func (s *Syncer) fits(x *Song) bool {
 	want := x.names()
-	if want == nil || !x.Filed.IsZero() || x.Named || x.Agreed == x.Path || s.Library.Fits(x.Path, *want) {
+	if want == nil || s.proven(x, want) {
+		return true
+	}
+	// It may share the file of the same song under another id, maybe in another
+	// spelling, as MusicBrainz said.
+	its := func(y *Song) bool { return y.State == Here && y.Path == x.Path && s.proven(y, y.names()) }
+	if twin := s.twin(x, want); twin != nil && its(twin) {
+		return true
+	}
+	if x.Known == nil {
+		return false
+	}
+	is := s.alike(x, want, x.Known.ID)
+	for _, l := range s.State.Lists {
+		for _, y := range l.Songs {
+			if y.Path == x.Path && is(y) && its(y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// proven says whether the song fits its file without the help of other ids.
+func (s *Syncer) proven(x *Song, want *match.Song) bool {
+	if !x.Filed.IsZero() || x.Named || x.Agreed == x.Path || s.Library.Fits(x.Path, *want) {
 		return true
 	}
 	if path, ok := s.Library.Upload(x.ID); ok && path == x.Path {
@@ -211,23 +236,6 @@ func (s *Syncer) fits(x *Song) bool {
 	}
 	if path, ok := s.byRecording(s.Library, x, want); ok && path == x.Path {
 		return true
-	}
-	// It may share the file of the same song under another id.
-	its := func(y *Song) bool {
-		return y.State == Here && y.Path == x.Path && (y.Agreed == x.Path || !y.Filed.IsZero() || s.Library.Fits(x.Path, *y.names()))
-	}
-	if twin := s.twin(x, want); twin != nil && its(twin) {
-		return true
-	}
-	if x.Known != nil { // or under another spelling, as MusicBrainz said
-		is := s.alike(x, want, x.Known.ID)
-		for _, l := range s.State.Lists {
-			for _, y := range l.Songs {
-				if y.Path == x.Path && is(y) && its(y) {
-					return true
-				}
-			}
-		}
 	}
 	path, ok := s.onAlbum(x)
 	return ok && path == x.Path
