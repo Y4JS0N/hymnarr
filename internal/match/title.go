@@ -337,7 +337,7 @@ func after(name string, words int) string {
 
 // another names a recording that is not the one on the album, though as long.
 // These words are too common in names to be a version everywhere.
-var another = regexp.MustCompile(`(?i)\b(sessions?|alternate|alternative (version|take|mix|edit|recording)|(alt\.?|master|first|second) take|take \d+|out-?takes?|demos|drumless|re-?worked|re-?imagined|remodel|refunk|interpolation|reenregistrement|excerpt|medley)\b|` +
+var another = regexp.MustCompile(`(?i)\b(sessions?|alternate|alternative (version|take|mix|edit|recording)|(alt\.?|first|second) take|take \d+|out-?takes?|demos|drumless|re-?worked|re-?imagined|remodel|refunk|interpolation|reenregistrement|excerpt|medley)\b|` +
 	`^(\S+\s+)?solo$|^(alternate|bare|naked|chilled|super loud|slow|short|long|vocals?|voice|intro|outro)$|\b(guitar|piano|harp|organ|drums?|bass|strings|vocals?)\s+only\b`)
 
 var mixed = regexp.MustCompile(`(mix(ed)?|edit|dub)$|^(house|phonk|dnb|jumpstyle|drill|trap)$`)

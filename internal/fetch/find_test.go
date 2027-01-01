@@ -47,6 +47,17 @@ func TestFindOffersTheSongNotTheArtist(t *testing.T) {
 	}
 }
 
+// Guests may be credited under another name. That may also be another recording,
+// so a person is asked.
+func TestFindAsksAboutOtherGuests(t *testing.T) {
+	want := match.Song{Title: "Dreamin Of The Past (feat. Kanye West)", Artists: []string{"Pusha T"}, Seconds: 182}
+	ye := ytmusic.Result{ID: "ye", Title: "Pusha T - Dreamin Of The Past ft. Ye (Lyric Video)", Artists: []string{"PUSHA T"}, Seconds: 183}
+	got, err := Find(context.Background(), fake{ytmusic.Songs: {{ID: "other", Title: "Diet Coke", Artists: want.Artists, Seconds: 182}}, ytmusic.Videos: {ye}}, want, nil)
+	if !errors.Is(err, ErrNoMatch) || got.ID != "ye" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
 func TestFind(t *testing.T) {
 	want := match.Song{Title: "Stay", Artists: []string{"Rihanna"}, Seconds: 240}
 	remix := ytmusic.Result{ID: "remix", Title: "Stay (Bootleg Remix)", Artists: []string{"Rihanna"}, Seconds: 240}

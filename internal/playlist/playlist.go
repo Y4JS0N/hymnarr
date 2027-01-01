@@ -76,7 +76,8 @@ type List struct {
 	Kind  string    `json:"kind"`
 	Read  time.Time `json:"read,omitzero"`
 	Error string    `json:"error,omitempty"`
-	Off   bool      `json:"off,omitempty"` // no longer kept in step
+	Off   bool      `json:"off,omitempty"`  // no longer kept in step
+	File  string    `json:"file,omitempty"` // the name its playlist file was last written under
 	Songs []*Song   `json:"songs"`
 	tried time.Time // when a read last failed; forgotten at a restart, which may have mended it
 }
@@ -279,6 +280,7 @@ func (s *Syncer) Run(ctx context.Context, sources []Source) (Counts, error) {
 	if refused {
 		stop = upload.ErrRefused
 	}
+	s.follow()
 	err := s.fill(ctx, sources, &c, stop)
 	return c, errors.Join(err, s.Save())
 }
