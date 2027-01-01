@@ -7,27 +7,19 @@ import (
 	"strings"
 )
 
-// movie is what a title such as `Main Theme (From "Dune: Part Two (2024)")` says
-// about where the song is from.
+// movie is what a title such as `Main Theme (From "Thor 3: Ragnarok (2017)")`
+// says about where the song is from. The names are folded.
 type movie struct {
-	name string // without the part and the year, folded
-	part int    // 2, and 1 if no part is named
-	year int    // 2024, or 0
+	whole string // "thor3ragnarok", as it is written
+	text  string // "thorragnarok", without the numbers of its parts
+	base  string // "thor", in front of the first number
+	sub   string // "ragnarok", behind it
+	parts []int  // 3, or 4 and 2 for "Stranger Things 4: Vol. 2"
+	year  int    // 2017, or 0
 
-	// episode says that the part is one of a saga, whose first film may go by
+	// episode says that the number counts in a saga, whose first film may go by
 	// the bare name: "Star Wars: Episode IV" is also just "Star Wars".
 	episode bool
-	// short and amid are the name and the part, if the number amid it is one.
-	short string
-	amid  int
-}
-
-// sequel reads the number amid the name as the part, if g has the name in front of it.
-func (f movie) sequel(g movie) movie {
-	if f.short != "" && (f.short == g.name || f.short == g.short) {
-		f.name, f.part = f.short, f.amid
-	}
-	return f
 }
 
 var (
@@ -36,16 +28,12 @@ var (
 	// yearOf is a year in brackets, and lastYear one without them at the end.
 	yearOf   = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]`)
 	lastYear = regexp.MustCompile(`\s+((?:19|20)\d\d)\s*$`)
-	// partOf is a numbered part, with a subtitle or without: "Chapter 3 - Parabellum".
-	partOf    = regexp.MustCompile(`(?i)[\s:,(\[–—-]+(?:part|pt|vol|volume|chapter|episode)\b\.?\s*([a-z]+|\d+)\b[)\]]?`)
-	episodeOf = regexp.MustCompile(`(?i)episode`)
-	// numberIn is a number in front of a subtitle, as in "Camp Rock 2: The Final Jam".
-	numberIn = regexp.MustCompile(`\s+(\d{1,2}|[ivx]+|[IVX]+)(?:\s*:|\s+[–—-])\s`)
-	// numberAmid may be one too, as in "Pushpa 2 The Rule", or a word of the
-	// name, as in "Highest 2 Lowest".
-	numberAmid = regexp.MustCompile(`\s+(\d{1,2}|[ivx]{2,}|[IVX]{2,})\s+\pL`)
-	// lastNumber is a number at the end, as in "Toy Story 3" and "Halloween II".
-	lastNumber = regexp.MustCompile(`\s+(\d{1,2}|[ivx]+|[IVX]+)\s*$`)
+	// soundtrack is what may stand behind a film's name.
+	soundtrack = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:original\s+)?(?:motion\s+picture\s+)?(?:soundtrack|ost)\b.*$`)
+	// partOf is the number of a film, with a word in front of it or without one:
+	// "Dune: Part Two", "Camp Rock 2", "Halloween II".
+	partOf = regexp.MustCompile(`[\s:,(\[–—-](?i:part|pt|vol|volume|chapter|season|(episode))\b\.?\s*([A-Za-z]+|\d+)\b|\s(\d{1,2}|[ivx]{2,}|[IVX]+)\b`)
+	goesOn = regexp.MustCompile(`^['’]|^\s+\pL`)
 )
 
 var (
@@ -71,56 +59,83 @@ func filmIn(title string) (f movie) {
 	if m == nil {
 		return f
 	}
-	name := m[1]
+	name := strings.TrimSpace(soundtrack.ReplaceAllString(m[1], ""))
 	if y := yearOf.FindStringSubmatch(name); y != nil {
 		f.year, name = partNumber(y[1]), yearOf.ReplaceAllString(name, "")
 	}
-	f.part = 1
-	// read takes the number and cuts the name in front of it. What follows is a subtitle.
-	read := func(re *regexp.Regexp) []int {
-		at := re.FindStringSubmatchIndex(name)
-		if at == nil || partNumber(name[at[2]:at[3]]) == 0 {
-			return nil
+	var words []string // what stands in front of, between and behind the numbers
+	end := 0
+	for _, at := range partOf.FindAllStringSubmatchIndex(name, -1) {
+		from, to := max(at[4], at[6]), max(at[5], at[7])
+		n := partNumber(name[from:to])
+		if n == 0 || name[at[0]:to] == " I" && goesOn.MatchString(name[to:]) { // "What I Did"
+			continue
 		}
-		f.part = partNumber(name[at[2]:at[3]])
-		return at
-	}
-	if at := read(partOf); at != nil {
-		// Behind a part a number is the year. Elsewhere it may be a part of the name.
-		if y := lastYear.FindStringSubmatch(name[at[1]:]); y != nil && f.year == 0 {
-			f.year = partNumber(y[1])
+		if len(f.parts) == 0 || n > 1 { // "Thor 3, Part One" may leave out its part
+			f.parts = append(f.parts, n)
 		}
-		f.episode, name = episodeOf.MatchString(name[at[0]:at[1]]), name[:at[0]]
-	} else if at := read(numberIn); at != nil {
-		name = name[:at[0]]
-	} else if at := read(lastNumber); at != nil {
-		name = name[:at[0]]
-	} else if at := numberAmid.FindStringSubmatchIndex(name); at != nil {
-		f.amid, f.short = partNumber(name[at[2]:at[3]]), spellOne(name[:at[0]]).spelt
+		f.episode = f.episode || at[2] >= 0
+		words, end = append(words, name[end:at[0]]), to
 	}
-	f.name = spellOne(name).spelt
+	last := name[end:]
+	// Behind a part a number is the year. Elsewhere it may be a part of the name.
+	if y := lastYear.FindStringSubmatch(last); y != nil && len(f.parts) > 0 && f.year == 0 {
+		f.year, last = partNumber(y[1]), lastYear.ReplaceAllString(last, "")
+	}
+	words = append(words, last)
+	fold := func(s ...string) string { return spellOne(strings.Join(s, " ")).spelt }
+	f.whole, f.text, f.base, f.sub = fold(name), fold(words...), fold(words[0]), fold(words[1:]...)
 	return f
 }
 
 // otherFilm says whether the titles name different films, as every film has its
 // "Main Theme". One film may have two names, so the same length clears it.
 func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
-	a, b := p.film.sequel(q.film), q.film.sequel(p.film)
-	if off <= 2 || a.name == "" || b.name == "" || latin([]string{a.name}) != latin([]string{b.name}) {
+	a, b := p.film, q.film
+	if off <= 2 || a.whole == "" || b.whole == "" || latin([]string{a.whole}) != latin([]string{b.whole}) {
 		return false
 	}
-	bareSaga := a.episode && !b.episode && b.part == 1 || b.episode && !a.episode && a.part == 1
-	if a.part != b.part && !bareSaga || a.year > 0 && b.year > 0 && max(a.year, b.year)-min(a.year, b.year) > 1 { // sites often disagree by one
+	if a.year > 0 && b.year > 0 && max(a.year, b.year)-min(a.year, b.year) > 1 { // sites often disagree by one
 		return true
 	}
-	if a.name == b.name {
+	if a.whole == b.whole || a.unnumbered(b) || b.unnumbered(a) {
 		return false
 	}
+	if len(a.parts) > 0 || len(b.parts) > 0 {
+		return !slices.Equal(a.parts, b.parts) || a.text != b.text &&
+			(!sameBase(a.base, b.base) || a.sub != "" && b.sub != "" && !alike(a.sub, b.sub))
+	}
 	// "Halloween 1978" is "Halloween (1978)", but "Blade Runner 2049" is not "Blade Runner".
-	bare := func(f, g movie) bool { return f.year > 0 && f.name+strconv.Itoa(f.year) == g.name }
+	bare := func(f, g movie) bool { return f.year > 0 && f.text+strconv.Itoa(f.year) == g.text }
 	if bare(a, b) || bare(b, a) {
 		return false
 	}
 	letters := func(s string) string { return strings.Trim(s, "0123456789") }
-	return !alike(a.name, b.name) || letters(a.name) == letters(b.name)
+	return !alike(a.text, b.text) || letters(a.text) == letters(b.text)
+}
+
+// unnumbered says whether f is g without its number: "Thor: Ragnarok" is "Thor
+// 3: Ragnarok", "Dune" is "Dune: Part One", and "Step Up 3D" is "Step Up 3".
+func (f movie) unnumbered(g movie) bool {
+	one := slices.Equal(f.parts, []int{1}) && f.sub == ""
+	if len(g.parts) == 0 || len(f.parts) > 0 && !one {
+		return false
+	}
+	if len(g.sub) >= 4 && strings.HasSuffix(f.text, g.sub) {
+		return true
+	}
+	// The "V" in "Batman V Superman" is no number, if the other title has it as well.
+	if !one && min(len(f.whole), len(g.whole)) > len(g.base)+3 && (strings.HasPrefix(f.whole, g.whole) || strings.HasPrefix(g.whole, f.whole)) {
+		return true
+	}
+	return !one && ((g.episode || g.parts[0] == 1 && len(g.parts) == 1) && (f.text == g.text || sameBase(f.text, g.base)) ||
+		g.parts[0] == 3 && f.text == g.base+"3d")
+}
+
+// sameBase is stricter than alike, as "Call of Duty" begins more than one name.
+func sameBase(a, b string) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	return a == b || len(a) >= 4 && strings.HasSuffix(b, a) || ratio(a, b) >= 0.8
 }
