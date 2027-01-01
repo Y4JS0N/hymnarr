@@ -28,12 +28,19 @@ type movie struct {
 	// full says that words on the soundtrack or the edition were cut off. A name
 	// in front of them is not cut short.
 	full bool
+	// release is the part of a soundtrack that came out in many.
+	release int
 	// numbered is how much of whole the name and its first number take up.
 	numbered int
 }
 
-// wording is what may stand in front of "Soundtrack", as in "A Netflix Original Series Soundtrack".
-const wording = `(?:an?|the|original|official|complete|motion\s+picture|film|movie|video|game|series|television|tv|netflix|hbo)`
+const (
+	// wording is what may stand in front of "Soundtrack" in a bracket or behind a
+	// sign, as in "(A Netflix Original Series Soundtrack)".
+	wording = `(?:an?|the|original|official|complete|motion\s+picture|film|movie|video|game|series|television|tv|netflix|hbo)`
+	// unsigned is that without a sign. "The Lego Movie Soundtrack" keeps its "Movie".
+	unsigned = `(?:the\s+|official\s+|complete\s+|original\s+(?:(?:film|movie|video|game|television|tv)\s+)*|motion\s+picture\s+)`
+)
 
 var (
 	// filmed is the name of a film in quotes.
@@ -42,12 +49,15 @@ var (
 	yearOf   = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]`)
 	lastYear = regexp.MustCompile(`\s+((?:19|20)\d\d)\s*$`)
 	// soundtrack is what may stand behind a film's name.
-	soundtrack = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:` + wording + `\s+)*(?:soundtrack|ost)|(?:` + wording + `\s+)*original\s+(?:` + wording + `\s+)*score|original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album)\b.*$`)
+	soundtrack = regexp.MustCompile(`(?i)(?:[\s,/:(\[–—-]*[,/:(\[–—-]\s*(?:(?:` + wording + `\s+)*(?:soundtrack|ost)|(?:` + wording + `\s+)*original\s+(?:` + wording + `\s+)*score)|` +
+		`\s+(?:` + unsigned + `*(?:soundtrack|ost)|(?:the\s+|official\s+)*original\s+(?:(?:motion\s+picture|film|game|television|tv)\s+)*score)|` +
+		`[\s,/:(\[–—-]+(?:original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album))\b.*$`)
 	// edition may also stand in front of a subtitle: "Star Wars Special Edition: A New Hope".
 	edition = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:super\s+)?deluxe|remaster(?:ed)?|uncut|director['’]?s\s+cut|(?:\d+th\s+)?(?:expanded|extended|special|anniversary|collector['’]?s)\s+edition)\b[^:–—-]*`)
 	// partOf is the number of a film, with a word in front of it or without one:
 	// "Dune: Part Two", "Camp Rock 2", "Halloween II", "Final Fantasy X-2".
-	partOf   = regexp.MustCompile(`[\s:,(\[–—-](?i:(part|pt|vol|volume|chapter|season|series|saison|serie|stagione|temporada|staffel|episode))\b\.?[\s–—-]*((?i:one|two|three|four|five|six|seven|eight|nine|ten|[ivx]+)|\d+)\b|[\s:–—-](\d{1,2}|[ivx]{2,}|[IVX]+)(?:[.-](\d+)\b|(½|\s1/2\b)|\b)`)
+	partOf   = regexp.MustCompile(`[\s:,(\[–—-](?i:(part|pt|vol|volume|chapter|season|series|saison|serie|stagione|temporada|staffel|episode))\b\.?[\s–—-]*((?i:one|two|three|four|five|six|seven|eight|nine|ten|[ivx]+)|\d{1,3})\b|[\s:–—-](\d{1,2}|[ivx]{2,}|[IVX]+)(?:[.-](\d+)\b|(½|\s1/2\b)|\b)`)
+	partWord = regexp.MustCompile(`(?i)^(?:part|pt)$`)
 	inDigits = regexp.MustCompile(`\d-$`)
 	// single is a numeral that may be a mere letter, if another one is tied to it.
 	single   = regexp.MustCompile(`^[IVX]$`)
@@ -98,10 +108,15 @@ func filmIn(title string) (f movie) {
 			name[at[0]:to] == " I" && goesOn.MatchString(name[to:]) { // "The X-Files", "What I Did"
 			continue
 		}
+		if at[2] >= 0 && partWord.MatchString(name[at[2]:at[3]]) && soundtrack.MatchString(name[end:at[0]]) { // "Goblin OST Part 9"
+			add(name[end:at[0]])
+			f.release, end = n, at[1]
+			continue
+		}
 		if len(f.parts) == 0 || n > 1 { // "Thor 3, Part One" may leave out its part
 			f.parts = append(f.parts, n)
 		}
-		if at[8] >= 0 && partNumber(name[at[8]:at[9]]) > 0 {
+		if at[8] >= 0 { // also the 0 in "2.0"
 			f.parts = append(f.parts, partNumber(name[at[8]:at[9]]))
 		} else if at[10] >= 0 {
 			f.parts = append(f.parts, 50) // "The Lion King 1½"
@@ -143,6 +158,9 @@ func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
 	if a.year > 0 && b.year > 0 && max(a.year, b.year)-min(a.year, b.year) > 1 { // sites often disagree by one
 		return true
 	}
+	if a.release > 0 && b.release > 0 && a.release != b.release {
+		return true
+	}
 	if a.season != b.season && len(a.parts) > 0 && len(b.parts) > 0 && a.parts[0]+b.parts[0] > 2 {
 		return true
 	}
@@ -158,8 +176,12 @@ func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
 	if bare(a, b) || bare(b, a) {
 		return false
 	}
+	short := a
+	if len(b.text) < len(a.text) {
+		short = b
+	}
 	letters := func(s string) string { return strings.Trim(s, "0123456789") }
-	return !alike(a.text, b.text) || a.full && b.full && !sameBase(a.text, b.text) || letters(a.text) == letters(b.text)
+	return !alike(a.text, b.text) || short.full && !sameBase(a.text, b.text) || letters(a.text) == letters(b.text)
 }
 
 // unnumbered says whether f is g without its number: "Thor: Ragnarok" is "Thor
