@@ -12,6 +12,8 @@ var (
 	invited = regexp.MustCompile(`(?i)(?:(?:^|[\s(\[])(?:feat|ft|featuring)\b\.?|[(\[]\s*(?:duet\s+)?with\b)\s*([^()\[\]|]+)`)
 	// shown is what a video comes with, as in "(With Lyrics)".
 	shown = regexp.MustCompile(`(?i)\b(lyrics?|subtitles?|subs|letra|paroles|testo|vocals?|video|audio)\b`)
+	// behind is what may follow the guests without a bracket, as in "ft. SZA HD".
+	behind = regexp.MustCompile(`(?i)\s+(prod\b|hd\b|hq\b|4k\b|visuali[sz]er\b|official\b|live\b|#|["“„]).*$`)
 	// filmed is the film a song is from, if its name is quoted.
 	filmed = regexp.MustCompile(`(?i)\bfrom\s+[^"“”„«»()\[\]]{0,40}["“„«]([^"“”»]+)`)
 )
@@ -23,7 +25,7 @@ func guestsIn(title string) (out []string) {
 		if shown.MatchString(who) {
 			continue
 		}
-		for _, n := range pieces(strings.TrimSpace(who)) {
+		for _, n := range pieces(strings.TrimSpace(behind.ReplaceAllString(who, ""))) {
 			if !slices.Contains(out, n) {
 				out = append(out, n)
 			}

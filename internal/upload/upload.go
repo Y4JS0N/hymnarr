@@ -66,7 +66,7 @@ func Name(title, uploader string, known Artists) Guess {
 	parts := separator.Split(title, 2)
 	if len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
 		left, right := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-		l, r := artistSign(left, up, known), artistSign(right, up, known)
+		l, r := artistSign(left, up, known), artistSign(guest.Split(right, 2)[0], up, known)
 		if r > l {
 			// "Song (unreleased) - Artist (demo)": the notes belong to the song.
 			name, notes := split(right)
@@ -117,11 +117,9 @@ func remixBy(title string) string {
 }
 
 // artistSign is how much says that text is an artist: 2 for the uploader's
-// own name, 1 for a name in the library, 0 for nothing. Guests do not count,
-// as they stand behind the artist or behind the song.
+// own name, 1 for a name in the library, 0 for nothing.
 func artistSign(text, uploader string, known Artists) int {
 	name, _ := split(text)
-	name = guest.Split(name, 2)[0]
 	for _, n := range names(name, known) {
 		if match.Fold(n) == match.Fold(uploader) {
 			return 2

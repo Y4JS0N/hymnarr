@@ -51,6 +51,10 @@ func TestName(t *testing.T) {
 		{"PALAYE ROYALE - Line It Up feat. LP (Official Music Video)", "Sumerian Records", "PALAYE ROYALE", "Line It Up feat. LP", false},
 		{"Kanye West - No Church In The Wild ft. Frank Ocean, The-Dream", "x", "Kanye West", "No Church In The Wild ft. Frank Ocean, The-Dream", true},
 		{"Wolves - Kanye West ft. Sia", "x", "Kanye West; Sia", "Wolves", true},
+		// Behind the left name it does.
+		{"Marla feat. Sia - Kanye West", "x", "Marla; Sia", "Kanye West", true},
+		{"Marla feat. Sia - Flames", "x", "Marla; Sia", "Flames", true},
+		{"Marla feat. Sia - Flames", "SiaVEVO", "Marla; Sia", "Flames", true},
 		// A bar like a dash.
 		{"Passenger | Let Her Go (Official Video)", "Passenger", "Passenger", "Let Her Go", true},
 		{"Two Door Cinema Club | What You Know | Live", "Two Door Cinema Club", "Two Door Cinema Club", "What You Know (Live)", true},
