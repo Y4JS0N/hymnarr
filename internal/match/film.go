@@ -35,10 +35,10 @@ type movie struct {
 }
 
 const (
-	// wording is what may stand in front of "Soundtrack" in a bracket or behind a
-	// sign, as in "(A Netflix Original Series Soundtrack)".
+	// wording is what may stand in front of "Soundtrack" in a bracket, as in
+	// "(A Netflix Original Series Soundtrack)".
 	wording = `(?:an?|the|original|official|complete|motion\s+picture|film|movie|video|game|series|television|tv|netflix|hbo)`
-	// unsigned is that without a sign. "The Lego Movie Soundtrack" keeps its "Movie".
+	// unsigned is that without a bracket. "The Lego Movie Soundtrack" keeps its "Movie".
 	unsigned = `(?:the\s+|official\s+|complete\s+|original\s+(?:(?:film|movie|video|game|television|tv)\s+)*|motion\s+picture\s+)`
 )
 
@@ -49,8 +49,8 @@ var (
 	yearOf   = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]`)
 	lastYear = regexp.MustCompile(`\s+((?:19|20)\d\d)\s*$`)
 	// soundtrack is what may stand behind a film's name.
-	soundtrack = regexp.MustCompile(`(?i)(?:[\s,/:(\[–—-]*[,/:(\[–—-]\s*(?:(?:` + wording + `\s+)*(?:soundtrack|ost)|(?:` + wording + `\s+)*original\s+(?:` + wording + `\s+)*score)|` +
-		`\s+(?:` + unsigned + `*(?:soundtrack|ost)|(?:the\s+|official\s+)*original\s+(?:(?:motion\s+picture|film|game|television|tv)\s+)*score)|` +
+	soundtrack = regexp.MustCompile(`(?i)(?:[\s,/:(\[–—-]*[(\[]\s*(?:(?:` + wording + `\s+)*(?:soundtrack|ost)|(?:` + wording + `\s+)*original\s+(?:` + wording + `\s+)*score)|` +
+		`[\s,/:–—-]+(?:` + unsigned + `*(?:soundtrack|ost)|(?:the\s+|official\s+)*original\s+(?:(?:motion\s+picture|film|game|television|tv)\s+)*score)|` +
 		`[\s,/:(\[–—-]+(?:original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album))\b.*$`)
 	// edition may also stand in front of a subtitle: "Star Wars Special Edition: A New Hope".
 	edition = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:super\s+)?deluxe|remaster(?:ed)?|uncut|director['’]?s\s+cut|(?:\d+th\s+)?(?:expanded|extended|special|anniversary|collector['’]?s)\s+edition)\b[^:–—-]*`)
@@ -58,6 +58,8 @@ var (
 	// "Dune: Part Two", "Camp Rock 2", "Halloween II", "Final Fantasy X-2".
 	partOf   = regexp.MustCompile(`[\s:,(\[–—-](?i:(part|pt|vol|volume|chapter|season|series|saison|serie|stagione|temporada|staffel|episode))\b\.?[\s–—-]*((?i:one|two|three|four|five|six|seven|eight|nine|ten|[ivx]+)|\d{1,3})\b|[\s:–—-](\d{1,2}|[ivx]{2,}|[IVX]+)(?:[.-](\d+)\b|(½|\s1/2\b)|\b)`)
 	partWord = regexp.MustCompile(`(?i)^(?:part|pt)$`)
+	// inMany is a soundtrack that may come out in many parts, as those of Korean series do.
+	inMany   = regexp.MustCompile(`(?i)\b(?:ost|tv|television)\b`)
 	inDigits = regexp.MustCompile(`\d-$`)
 	// single is a numeral that may be a mere letter, if another one is tied to it.
 	single   = regexp.MustCompile(`^[IVX]$`)
@@ -108,7 +110,7 @@ func filmIn(title string) (f movie) {
 			name[at[0]:to] == " I" && goesOn.MatchString(name[to:]) { // "The X-Files", "What I Did"
 			continue
 		}
-		if at[2] >= 0 && partWord.MatchString(name[at[2]:at[3]]) && soundtrack.MatchString(name[end:at[0]]) { // "Goblin OST Part 9"
+		if at[2] >= 0 && partWord.MatchString(name[at[2]:at[3]]) && inMany.MatchString(soundtrack.FindString(name[end:at[0]])) { // "Goblin OST Part 9"
 			add(name[end:at[0]])
 			f.release, end = n, at[1]
 			continue
