@@ -29,10 +29,10 @@ var (
 	yearOf   = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]`)
 	lastYear = regexp.MustCompile(`\s+((?:19|20)\d\d)\s*$`)
 	// soundtrack is what may stand behind a film's name.
-	soundtrack = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:original\s+)?(?:motion\s+picture\s+)?(?:soundtrack|ost)\b.*$`)
+	soundtrack = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:original\s+)?(?:motion\s+picture\s+)?(?:soundtrack|ost)|original\s+(?:motion\s+picture\s+)?score|music\s+from)\b.*$`)
 	// partOf is the number of a film, with a word in front of it or without one:
-	// "Dune: Part Two", "Camp Rock 2", "Halloween II".
-	partOf = regexp.MustCompile(`[\s:,(\[–—-](?i:part|pt|vol|volume|chapter|season|(episode))\b\.?\s*([A-Za-z]+|\d+)\b|\s(\d{1,2}|[ivx]{2,}|[IVX]+)\b`)
+	// "Dune: Part Two", "Camp Rock 2", "Halloween II", "Final Fantasy X-2".
+	partOf = regexp.MustCompile(`[\s:,(\[–—-](?i:part|pt|vol|volume|chapter|season|(episode))\b\.?\s*([A-Za-z]+|\d+)\b|[\s:–—-](\d{1,2}|[ivx]{2,}|[IVX]+)(?:[.-](\d+)\b|(½)|\b)`)
 	goesOn = regexp.MustCompile(`^['’]|^\s+\pL`)
 )
 
@@ -59,11 +59,16 @@ func filmIn(title string) (f movie) {
 	if m == nil {
 		return f
 	}
-	name := strings.TrimSpace(soundtrack.ReplaceAllString(m[1], ""))
+	name := strings.TrimSpace(m[1])
 	if y := yearOf.FindStringSubmatch(name); y != nil {
 		f.year, name = partNumber(y[1]), yearOf.ReplaceAllString(name, "")
 	}
 	var words []string // what stands in front of, between and behind the numbers
+	var whole []string
+	add := func(s string) {
+		words = append(words, soundtrack.ReplaceAllString(s, ""))
+		whole = append(whole, words[len(words)-1])
+	}
 	end := 0
 	for _, at := range partOf.FindAllStringSubmatchIndex(name, -1) {
 		from, to := max(at[4], at[6]), max(at[5], at[7])
@@ -74,17 +79,23 @@ func filmIn(title string) (f movie) {
 		if len(f.parts) == 0 || n > 1 { // "Thor 3, Part One" may leave out its part
 			f.parts = append(f.parts, n)
 		}
+		if at[8] >= 0 && partNumber(name[at[8]:at[9]]) > 0 {
+			f.parts = append(f.parts, partNumber(name[at[8]:at[9]]))
+		} else if at[10] >= 0 {
+			f.parts = append(f.parts, 50) // "The Lion King 1½"
+		}
 		f.episode = f.episode || at[2] >= 0
-		words, end = append(words, name[end:at[0]]), to
+		add(name[end:at[0]])
+		whole, end = append(whole, name[at[0]:at[1]]), at[1]
 	}
 	last := name[end:]
 	// Behind a part a number is the year. Elsewhere it may be a part of the name.
 	if y := lastYear.FindStringSubmatch(last); y != nil && len(f.parts) > 0 && f.year == 0 {
 		f.year, last = partNumber(y[1]), lastYear.ReplaceAllString(last, "")
 	}
-	words = append(words, last)
+	add(last)
 	fold := func(s ...string) string { return spellOne(strings.Join(s, " ")).spelt }
-	f.whole, f.text, f.base, f.sub = fold(name), fold(words...), fold(words[0]), fold(words[1:]...)
+	f.whole, f.text, f.base, f.sub = fold(whole...), fold(words...), fold(words[0]), fold(words[1:]...)
 	return f
 }
 
@@ -118,17 +129,23 @@ func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
 // 3: Ragnarok", "Dune" is "Dune: Part One", and "Step Up 3D" is "Step Up 3".
 func (f movie) unnumbered(g movie) bool {
 	one := slices.Equal(f.parts, []int{1}) && f.sub == ""
+	if len(f.parts) > 0 && len(g.parts) > 1 && slices.Equal(f.parts, g.parts[1:]) && f.text == g.text && g.sub != "" { // "Mockingjay, Part 2"
+		return true
+	}
 	if len(g.parts) == 0 || len(f.parts) > 0 && !one {
 		return false
 	}
-	if len(g.sub) >= 4 && strings.HasSuffix(f.text, g.sub) {
+	the := func(s string) string { return strings.TrimPrefix(s, "the") }
+	if front, ok := strings.CutSuffix(f.text, the(g.sub)); ok && len(g.sub) >= 4 && (!one || len(g.parts) == 1) && (the(front) == "" || alike(front, g.base)) {
 		return true
 	}
 	// The "V" in "Batman V Superman" is no number, if the other title has it as well.
 	if !one && min(len(f.whole), len(g.whole)) > len(g.base)+3 && (strings.HasPrefix(f.whole, g.whole) || strings.HasPrefix(g.whole, f.whole)) {
 		return true
 	}
-	return !one && ((g.episode || g.parts[0] == 1 && len(g.parts) == 1) && (f.text == g.text || sameBase(f.text, g.base)) ||
+	first := slices.Equal(g.parts, []int{1})
+	return !one && ((g.episode || first) && (f.text == g.text || sameBase(f.text, g.base)) ||
+		first && len(f.text) >= 4 && strings.HasPrefix(g.base, f.text) || // "Guardians: Awesome Mix Vol. 1"
 		g.parts[0] == 3 && f.text == g.base+"3d")
 }
 
