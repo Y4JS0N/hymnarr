@@ -189,9 +189,14 @@ func TestTheDownloadStaysBesideADoubt(t *testing.T) {
 
 // One answer settles a song under all its ids.
 func TestOneAnswerForBothIDs(t *testing.T) {
-	s, a, b := strangers(t)
-	if _, err := s.Do(context.Background(), Ask{Do: Same, Song: "a"}); err != nil || a.Strange || b.Strange {
-		t.Errorf("%v, strange: %v %v", err, a.Strange, b.Strange)
+	for _, started := range []bool{false, true} {
+		s, a, b := strangers(t)
+		if started {
+			s.past = past{} // no run since the start
+		}
+		if _, err := s.Do(context.Background(), Ask{Do: Same, Song: "a"}); err != nil || a.Strange || b.Strange {
+			t.Errorf("just started %v: %v, strange: %v %v", started, err, a.Strange, b.Strange)
+		}
 	}
 }
 

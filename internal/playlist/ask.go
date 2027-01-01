@@ -135,6 +135,9 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 		}
 	}
 	if a.Do == Same { // the answer may settle the song's other ids too
+		if s.past.at == nil { // no run since the start
+			s.recall()
+		}
 		for _, l := range s.State.Lists {
 			for _, y := range l.Songs {
 				if y.Strange && y.State == Here && y.Path == x.Path {
