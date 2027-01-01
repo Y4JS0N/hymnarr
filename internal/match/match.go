@@ -96,7 +96,7 @@ type Prepared struct {
 	names   text     // all artists
 	line    text     // the whole title
 	called  text     // the song's name alone
-	guests  []string // the names in "(feat. A & B)"
+	guests  visitors // the names in "(feat. A & B)"
 	film    string   // the film in `(From "Film")`
 }
 

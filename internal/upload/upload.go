@@ -93,7 +93,7 @@ func Name(title, uploader string, known Artists) Guess {
 
 // likeVersion are names of songs that begin like a version, as "Piano Man" and
 // "Live Forever" do. "Live at the Park" and "Piano Cover" are none.
-var likeVersion = regexp.MustCompile(`(?i)^(piano\s+(man|song|in\s|on\s|and\s)|live\s+(forever|and\s|your\s|my\s|it\b|like\s|for\s|a\s|to\s|in\s+the\s+moment|while\s|free\b|life\b|is\s|wire\b))`)
+var likeVersion = regexp.MustCompile(`(?i)^(long\s+live$|cover\s+me\b|piano\s+(man|song|in\s|on\s|and\s)|live\s+(forever|and\s|your\s|my\s|it\b|like\s|for\s|a\s|to\s|in\s+the\s+moment|while\s|free\b|life\b|is\s|wire\b))`)
 
 // barred reads "Artist | Song" like "Artist - Song", if the artist is who
 // uploaded it. Behind other names a bar mostly says something about the video.
@@ -102,7 +102,16 @@ func barred(title, uploader string) string {
 	if len(s) < 2 || separator.MatchString(s[0]) || match.Fold(s[0]) == "" || match.Fold(s[0]) != match.Fold(uploader) {
 		return title
 	}
-	song, _ := split(clean(s[1]))
+	song := clean(s[1])
+	// "Artist | Song - Live"
+	if at := separator.FindStringIndex(song); at != nil {
+		if note := song[at[1]:]; match.IsNoise(note) {
+			song, s[1] = song[:at[0]], song[:at[0]]
+		} else if match.IsVersion(note) {
+			song = song[:at[0]]
+		}
+	}
+	song, _ = split(song)
 	if match.Fold(song) == "" || separator.MatchString(song) || match.IsNoise(song) || match.OnlyVersion(song) || match.IsVersion(song) && !likeVersion.MatchString(song) || junk.MatchString(song) || news.MatchString(song) {
 		return title
 	}
