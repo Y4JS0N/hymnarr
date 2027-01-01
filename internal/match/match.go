@@ -122,10 +122,7 @@ func Prepare(s Song) Prepared {
 		tail := parse(s.Title[at[1]:], p.artists)
 		p.head, p.tail = Fold(s.Title[:at[0]]), tail
 		// "Artist - Title", but not "Artist - Live" of a song called like the artist.
-		name := dash.Split(s.Title[at[1]:], 2)[0]
-		if before := apart.Split(name, 2)[0]; Fold(before) != "" { // not of "[Untitled]"
-			name = before
-		}
+		name := called(dash.Split(s.Title[at[1]:], 2)[0])
 		if p.head != "" && slices.Contains(p.pieces, p.head) && noteKinds(s.Title[:at[0]]) == nil &&
 			Fold(name) != "" && !noise.MatchString(name) && English(name) != "official video" && kindsOf(name) == nil && !onlyVersion(name) {
 			p.title = tail
@@ -137,6 +134,16 @@ func Prepare(s Song) Prepared {
 	}
 	p.names, p.line, p.called = read(names...), read(s.Title), read(p.title.called)
 	return p
+}
+
+// called is what stands in front of the first bracket. If nothing does, as in
+// "[Untitled]", it is all but the notes on guests and the video.
+func called(s string) string {
+	parts := apart.Split(s, -1)
+	if Fold(parts[0]) != "" {
+		return parts[0]
+	}
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return IsNoise(trim(p)) || guest.MatchString(p) }), " ")
 }
 
 var bracket = regexp.MustCompile(`[(\[][^()\[\]]*[)\]]`)
@@ -397,7 +404,7 @@ func (want *Prepared) reading(have *Prepared, off float64) (w, h *parsed, title 
 		if f == "" {
 			continue
 		}
-		if cut, ok := w.without(f); ok {
+		if cut, ok := w.without(f); ok && (want.tail == nil || !onlyVersion(want.tail.called)) {
 			title = max(title, titleScore(cut, h, off))
 		}
 		if have.tail != nil && (strings.HasPrefix(have.head, f) || len(f) >= 4 && strings.Contains(have.head, f)) {

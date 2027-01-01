@@ -88,7 +88,7 @@ func kindsOf(s string) []string {
 
 // around are words that stand next to one for a version, as in "Demo Version"
 // and "Extended Mix".
-var around = regexp.MustCompile(`(?i)\b(version|mix|edit|original|studio|live|and|sessions?|official|album|single|audio|video|lyrics?|hd|hq|4k|remaster(ed)?)\b`)
+var around = regexp.MustCompile(`(?i)\b(version|mix|edit|original|studio|club|live|and|sessions?|official|album|single|audio|video|lyrics?|hd|hq|4k|remaster(ed)?)\b`)
 
 // apart are the marks between the parts of a title.
 var apart = regexp.MustCompile(`[\x00()\[\]]+`)
@@ -96,7 +96,7 @@ var apart = regexp.MustCompile(`[\x00()\[\]]+`)
 // clearly are the words that make a name of nothing but version words a note on
 // another song. All others are names of songs as well: "Stripped", "Studio 54",
 // "Piano Piano", "Karaoke".
-var clearly = regexp.MustCompile(`(?i)\b(live|demo|acoustic|unplugged|instrumental|remix|extended|slowed|sped[\s-]*up|nightcore|re-?record(ed|ing)|remaster(ed)?|version|(radio|original|album|single|studio|club)\s+(mix|edit)|bonus\s+track|deluxe|official)\b`)
+var clearly = regexp.MustCompile(`(?i)\b(live|demo|acoustic|unplugged|instrumental|remix|extended|slowed|sped[\s-]*up|nightcore|re-?record(ed|ing)|remaster(ed)?|version|(radio|original|album|single|studio|club)\s+(mix|edit)|bonus\s+track|deluxe|official\s+\pL+)\b`)
 
 // stillSong are songs whose name has such a word, or becomes one in English.
 var stillSong = regexp.MustCompile(`(?i)^[^\pL\d]*(live\s+(on|in)|klavier|playback)[^\pL\d]*$`)
