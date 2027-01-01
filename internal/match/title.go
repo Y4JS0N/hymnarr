@@ -90,28 +90,26 @@ func kindsOf(s string) []string {
 // and "Extended Mix".
 var around = regexp.MustCompile(`(?i)\b(version|mix|edit|original|studio|live|and|sessions?|official|album|single|audio|video|lyrics?|hd|hq|4k|remaster(ed)?)\b`)
 
-// alone are those of them that speak of a version without any other word.
-var alone = regexp.MustCompile(`(?i)\b(version|live|remaster(ed)?)\b`)
-
 // apart are the marks between the parts of a title.
 var apart = regexp.MustCompile(`[\x00()\[\]]+`)
 
-// oneWord are version words that are also the whole name of known songs, such
-// as "Stripped", "Piano Piano" or "Hardstyle 24/7". Nobody names just the artist
-// and "Stripped" to speak of another song.
-var oneWord = regexp.MustCompile(`(?i)^((audio|video|lyrics?|clean|explicit|cover|stripped|reprise|piano|klavier|orchestral?|flip|reverb|techno|tekk?|hardstyle|bootleg|mashup|karaoke|sing[\s-]*along|hd|4k)([\s\d/]+|$))+$`)
+// clearly are the words that make a name of nothing but version words a note on
+// another song. All others are names of songs as well: "Stripped", "Studio 54",
+// "Piano Piano", "Karaoke".
+var clearly = regexp.MustCompile(`(?i)\b(live|demo|acoustic|unplugged|instrumental|remix|extended|slowed|sped[\s-]*up|nightcore|re-?record(ed|ing)|remaster(ed)?|version|(radio|original|album|single|studio|club)\s+(mix|edit)|bonus\s+track|deluxe|official)\b`)
+
+// stillSong are songs whose name has such a word, or becomes one in English.
+var stillSong = regexp.MustCompile(`(?i)^[^\pL\d]*(live\s+(on|in)|klavier|playback)[^\pL\d]*$`)
 
 // inLanguage is a version whose note names only the language.
 var inLanguage = regexp.MustCompile(`(?i)\b(japanese|korean|chinese|mandarin|english|spanish|portuguese|french|italian|german)\s+version\b`)
 
 // onlyVersion says that nothing but version words and numbers is left, as in
-// "Live", "En Vivo" or "2015 Remaster". That is a note on a song and no song. A
-// title of numbers or signs alone, such as "(515)", is a song.
+// "Live", "En Vivo" or "2015 Remaster". That is a note on a song and no song.
 func onlyVersion(s string) bool {
-	if oneWord.MatchString(trim(s)) {
+	if stillSong.MatchString(s) || !clearly.MatchString(English(s)) {
 		return false
 	}
-	whole := Fold(s)
 	parts := apart.Split(s, -1)
 	for i, p := range parts {
 		e := English(p)
@@ -123,11 +121,6 @@ func onlyVersion(s string) bool {
 	s = strings.Join(parts, " ")
 	for _, v := range slices.Concat(versions, noted) {
 		s = v.re.ReplaceAllString(s, " ")
-	}
-	// "Studio" and "Studio 54" are songs: a word that stands around a version is
-	// none by itself.
-	if Fold(s) == whole && !alone.MatchString(s) {
-		return false
 	}
 	return strings.Trim(Fold(around.ReplaceAllString(s, " ")), "0123456789") == ""
 }
