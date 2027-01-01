@@ -1,4 +1,4 @@
-package main
+package work
 
 import (
 	"context"
@@ -43,6 +43,9 @@ type server struct {
 	order   []string // ids of the answered notes, oldest first
 	again   bool     // a note gave a run something new to do
 	force   bool     // a person asked for a full run
+	inside  bool     // it runs in the plugin and not in the helper
+	leaves  bool     // a person asked for the work to move to the plugin
+	stuck   error    // why that did not go
 	scanned time.Time
 	refused time.Time
 	broken  int           // how many runs in a row went wrong
@@ -63,6 +66,7 @@ func serve(ctx context.Context, args []string, known upload.Artists) error {
 	v := &server{known: known}
 	set := v.flags("serve")
 	set.StringVar(&v.desk, "desk", "/desk", "folder shared with the plugin")
+	set.BoolVar(&v.inside, "inside", false, "used by the plugin for its own work")
 	set.DurationVar(&v.every, "every", 24*time.Hour, "time between two runs")
 	if err := set.Parse(args); err != nil {
 		return err
@@ -80,21 +84,39 @@ func serve(ctx context.Context, args []string, known upload.Artists) error {
 	if err := writable(needed...); err != nil {
 		return err
 	}
+	v.status.Talk = desk.Talk
+	if moved, err := v.gone(); err != nil {
+		return err
+	} else if moved {
+		v.Syncer = &playlist.Syncer{State: &playlist.State{}}
+		return v.retired(ctx)
+	}
 	s, sources, err := v.syncer()
 	if err != nil {
 		return err
 	}
+	defer v.lock.Close()
 	v.Syncer = s
 	v.Join(sources)
 	v.start = desk.Settings{Limit: v.limit, Hours: int(v.every.Hours())}
 	v.Between = func(doing string) bool { return v.between(ctx, doing) }
-	v.status.Talk = desk.Talk
-	v.status.Spotify = os.Getenv("SPOTIFY_CLIENT_ID") != "" && os.Getenv("SPOTIFY_CLIENT_SECRET") != ""
+	v.status.Moves = !v.inside && v.canMove() == nil
+	v.status.Stays = !v.inside && !v.status.Moves
+	v.status.Spotify = hasKey()
 	v.status.Answers = map[string]string{}
 	if v.rested(ctx) {
 		v.wait(ctx)
 	}
 	for ctx.Err() == nil {
+		if v.leaves {
+			err := v.handOver()
+			if err == nil {
+				v.lock.Close()
+				return v.retired(ctx)
+			}
+			v.leaves, v.stuck = false, fmt.Errorf("the work could not be handed over to the plugin: %w", err)
+			say("%v", v.stuck)
+		}
 		v.run(ctx)
 		v.wait(ctx)
 	}
@@ -215,6 +237,14 @@ func (v *server) settings() bool {
 	if err == nil && !found {
 		if s = v.start; len(v.State.Active()) > 0 { // links from the command line
 			err = errNotYet
+		}
+	}
+	if err == nil && v.inside && s.Proxy != "" {
+		err = errInsideProxy
+	}
+	if err == nil && !v.inside {
+		if taken, _ := exists(filepath.Join(v.desk, insideNote)); taken {
+			err = errInside
 		}
 	}
 	if err == nil {
@@ -427,6 +457,10 @@ func (v *server) notes(ctx context.Context) (any bool) {
 			case a.Do == desk.Sync:
 				v.force = true
 				v.TryAgain()
+			case a.Do == desk.Move:
+				if err = v.canMove(); err == nil {
+					v.leaves, v.stuck, again = true, nil, true
+				}
 			case v.Library == nil:
 				err = errors.New("the library is not read yet; try again in a moment")
 			default:
@@ -467,6 +501,14 @@ func (v *server) twins() {
 	v.status.Repeat(twins.Find(v.Library.Present()))
 }
 
+// beside picks what the page is told of two troubles beside the runs.
+func beside(stuck error, deaf bool) error {
+	if stuck == nil && deaf {
+		return desk.ErrStuck
+	}
+	return stuck
+}
+
 // publish says how things stand. The version changes only when something else
 // than the time did, so the page need not load the rest.
 func (v *server) publish() {
@@ -478,8 +520,8 @@ func (v *server) publish() {
 		}
 	}
 	v.twins()
-	if v.deaf && v.status.Error == "" { // only for the page: no run went wrong
-		v.status.Error = desk.ErrStuck.Error()
+	if said := beside(v.stuck, v.deaf); said != nil && v.status.Error == "" { // only for the page: no run went wrong
+		v.status.Error = said.Error()
 		defer func() { v.status.Error = "" }()
 	}
 	v.status.Version, v.status.Alive = "", time.Time{}

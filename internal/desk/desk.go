@@ -26,6 +26,9 @@ import (
 // does not know it.
 const Sync = "sync"
 
+// Move asks the helper to hand its work over to the plugin.
+const Move = "move"
+
 // Talk goes up by one when the plugin and the helper, which are updated apart
 // from each other, change what they say to each other.
 const Talk = 1
@@ -45,9 +48,13 @@ type Status struct {
 	Skipped []string          `json:"skipped,omitempty"` // what could not be read in the library
 	Proxy   bool              `json:"proxy,omitempty"`   // it goes through a proxy
 	Spotify bool              `json:"spotify"`           // it has a key for Spotify
+	Moves   bool              `json:"moves,omitempty"`   // it can hand its work over to the plugin
+	Stays   bool              `json:"stays,omitempty"`   // it cannot, as it files no songs
+	Moved   bool              `json:"moved,omitempty"`   // it has done so
 	Lists   []List            `json:"lists"`
 	Songs   []Song            `json:"songs"`
 	Filed   []Song            `json:"filed"`   // the newest in the library
+	Strange []Song            `json:"strange"` // whose file may be another song
 	Answers map[string]string `json:"answers"` // what became of the last notes, empty for well
 	Twins   []twins.Group     `json:"twins"`   // songs with more than one file; null until the library is read
 	Double  int               `json:"double"`  // how many such songs there are, also those left out of Twins
@@ -81,6 +88,7 @@ type Song struct {
 	Uploader string          `json:"uploader,omitempty"`
 	Link     string          `json:"link,omitempty"`
 	List     string          `json:"list,omitempty"`
+	File     string          `json:"file,omitempty"` // in the library, for a strange one
 }
 
 const (
@@ -101,7 +109,7 @@ func show(l *playlist.List, x *playlist.Song) Song {
 
 // Describe fills in the lists and songs.
 func (s *Status) Describe(st *playlist.State) {
-	s.Lists, s.Songs, s.Filed = []List{}, []Song{}, []Song{}
+	s.Lists, s.Songs, s.Filed, s.Strange = []List{}, []Song{}, []Song{}, []Song{}
 	seen := map[string]bool{}
 	for _, l := range st.Lists {
 		if l.Off {
@@ -123,6 +131,9 @@ func (s *Status) Describe(st *playlist.State) {
 			y := show(l, x)
 			if x.State != playlist.Here {
 				s.Songs = append(s.Songs, y)
+			} else if x.Strange {
+				y.File = x.Path
+				s.Strange = append(s.Strange, y)
 			} else if !x.Filed.IsZero() {
 				if !x.Sure && !x.Named {
 					y.Doubt = cmp.Or(x.Why, "the names are a guess")

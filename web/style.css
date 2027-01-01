@@ -36,6 +36,9 @@ form#add label { display: block; font-weight: 600; margin-bottom: 6px; }
 form .hint { margin-top: 6px; }
 .alarm, .toast { margin-top: 16px; padding: 12px 14px; border-radius: var(--ha-radius, 12px); background: var(--ha-surface-2, #f2f2f4); }
 .alarm { border: 1px solid var(--ha-warn, #b26a00); }
+.move { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--ha-line, #dcdce0); border-radius: var(--ha-radius, 12px); background: var(--ha-surface-2, #f2f2f4); }
+.move p { margin: 0 0 10px; }
+.move p:last-child { margin: 0; }
 .toast { margin-bottom: 16px; position: sticky; top: 12px; z-index: 1; border: 1px solid var(--ha-line, #dcdce0); }
 .aside { position: fixed; top: 0; opacity: 0; }
 .toast.bad { border: 1px solid var(--ha-bad, #c4262e); }

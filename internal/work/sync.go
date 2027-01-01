@@ -1,4 +1,4 @@
-package main
+package work
 
 import (
 	"context"
@@ -19,6 +19,7 @@ import (
 	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/scripts"
 	"github.com/Y4JS0N/hymnarr/internal/shelf"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
 	"github.com/Y4JS0N/hymnarr/internal/upload"
@@ -63,8 +64,7 @@ func (o *options) flags(name string) *flag.FlagSet {
 func say(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) }
 
 // syncer is ready for a run once scan has read the library.
-func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
-	var sources []playlist.Source
+func (o *options) syncer() (_ *playlist.Syncer, sources []playlist.Source, err error) {
 	for _, file := range o.lists {
 		b, err := os.ReadFile(file)
 		if err != nil {
@@ -79,10 +79,14 @@ func (o *options) syncer() (*playlist.Syncer, []playlist.Source, error) {
 	if o.up == ".." && o.out != "" && filepath.Clean(o.out) == filepath.Clean(o.music) {
 		o.up = "." // the files lie in the library itself, so nothing is above them
 	}
-	var err error
 	if o.lock, err = alone(o.state); err != nil {
 		return nil, nil, err
 	}
+	defer func() {
+		if err != nil { // the plugin tries again in the same process
+			o.lock.Close()
+		}
+	}()
 	memory := filepath.Join(o.state, "sync.json")
 	st, err := playlist.Load(memory)
 	if err != nil {
@@ -121,7 +125,7 @@ func alone(state string) (*os.File, error) {
 
 // scan reads what is in the library now.
 func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Artists) error {
-	scanner := library.Scanner{Reader: "/usr/local/lib/scan.py", New: o.fresh, Say: say}
+	scanner := library.Scanner{Reader: filepath.Join(scripts.Dir, "scan.py"), New: o.fresh, Say: say}
 	lib, err := scanner.Library(ctx, o.music, filepath.Join(o.state, "library.json"))
 	if err != nil {
 		return err
@@ -144,11 +148,7 @@ func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Art
 		o.spotify = sp
 	}
 	g.Album = o.spotify.Album // it remembers the albums it read
-	s.Album = func(t spotify.Track) []spotify.Track {
-		// Without the list the song counts as not found, as with any unknown name.
-		all, _ := o.spotify.Album(ctx, t)
-		return all
-	}
+	s.Album = func(t spotify.Track) ([]spotify.Track, error) { return o.spotify.Album(ctx, t) }
 	if !o.noBrainz {
 		mb := &brainz.Client{HTTP: g.HTTP}
 		s.Recording = func(want match.Song) (brainz.Recording, error) { return mb.Of(ctx, want) }
@@ -182,6 +182,13 @@ func sync(ctx context.Context, args []string, known upload.Artists) error {
 	}
 	if err := sameWay("/desk", o.state); err != nil {
 		return err
+	}
+	for _, note := range []string{filepath.Join(o.state, movedNote), filepath.Join("/desk", insideNote), filepath.Join("/desk", movedDir, movedDone)} {
+		if taken, err := exists(note); err != nil {
+			return err
+		} else if taken {
+			return errInside
+		}
 	}
 	s, sources, err := o.syncer()
 	if err != nil {

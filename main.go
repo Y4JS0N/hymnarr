@@ -1,6 +1,6 @@
-// The plugin is the page in HolyArrs. Of other programs it may only bring FFmpeg
-// and those agreed on first, and downloading needs more, so the helper beside
-// HolyArrs does the work; the two share a folder.
+// The plugin is the page in HolyArrs, and it does the work with the programs it
+// carries. Who would rather have a helper beside HolyArrs do it, behind a VPN for
+// example, gives the plugin a folder to share with it.
 package main
 
 import (
@@ -21,11 +21,15 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	programs "github.com/Y4JS0N/hymnarr-programs"
+
 	"github.com/Y4JS0N/hymnarr/internal/desk"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/work"
 )
 
 //go:embed web
@@ -38,31 +42,89 @@ func main() {
 	p := &plugin{
 		target: strings.TrimSuffix(os.Getenv("HOLYARRS_PLUGIN_TARGET"), "/"),
 		token:  os.Getenv("HOLYARRS_PLUGIN_TOKEN"),
-		desk:   os.Getenv("HOLYARRS_PLUGIN_FOLDER_DESK"),
 		http:   &http.Client{Timeout: 40 * time.Second},
+		home: work.Home{
+			Data: os.Getenv("HOLYARRS_PLUGIN_DATA"), Music: os.Getenv("HOLYARRS_PLUGIN_FOLDER_MUSIC"), Shared: os.Getenv("HOLYARRS_PLUGIN_FOLDER_DESK"),
+			New: os.Getenv("HOLYARRS_PLUGIN_SETTING_NEW_LIBRARY") == "true", Packages: programs.Alpine,
+		},
 	}
 	if p.target == "" || p.token == "" {
 		log.Fatal("this program is started by HolyArrs, as a plugin")
 	}
 	p.settings = settings(os.LookupEnv)
-	go func() {
-		for err := p.save(); err != nil; err = p.save() {
-			log.Printf("the helper did not get the settings: %v", err)
-			if !sleep(ctx, time.Minute) {
-				return
+	p.key = spotifyKey()
+	go p.hand(ctx)
+	var all sync.WaitGroup
+	all.Go(func() { p.work(ctx) })
+	p.serve(ctx)
+	all.Wait()
+}
+
+// spotifyKey puts the key of the settings where the work looks for it. The
+// helper has its own.
+func spotifyKey() bool {
+	all := true
+	for _, name := range []string{"SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET"} {
+		key := strings.TrimSpace(os.Getenv("HOLYARRS_PLUGIN_SETTING_" + name))
+		all = all && key != ""
+		_ = os.Setenv(name, key)
+	}
+	return all
+}
+
+// work does what a helper would, unless one does. It comes back when ctx ends.
+func (p *plugin) work(ctx context.Context) {
+	if p.home.Music == "" || p.home.Data == "" {
+		return
+	}
+	for {
+		begin, err := p.home.Begin()
+		if err == nil && begin {
+			// The settings come first, or the work would begin with others.
+			if err = os.MkdirAll(p.home.Desk(), 0o755); err == nil {
+				err = desk.SaveSettings(p.home.Desk(), p.settings)
 			}
 		}
-	}()
-	p.serve(ctx)
+		if err != nil {
+			if old, _ := p.trouble.Swap(err.Error()).(string); old != err.Error() {
+				log.Printf("the work cannot begin: %v", err)
+			}
+		} else if p.trouble.Store(""); begin {
+			break
+		}
+		if !sleep(ctx, 2*time.Second) {
+			return
+		}
+	}
+	p.inside.Store(true)
+	work.Inside(ctx, p.home)
+}
+
+// folder is where the page and whoever does the work meet, if that is known yet.
+func (p *plugin) folder() string {
+	if p.inside.Load() {
+		return p.home.Desk()
+	}
+	return p.home.Shared
+}
+
+// hand gives the settings to the helper once it can.
+func (p *plugin) hand(ctx context.Context) {
+	for err := p.save(); err != nil; err = p.save() {
+		log.Printf("the settings could not be passed on: %v", err)
+		if !sleep(ctx, time.Minute) {
+			return
+		}
+	}
 }
 
 // save hands the settings to the helper. While that fails, the helper may go out
 // without the proxy the owner set, so the page says so and tries again.
 func (p *plugin) save() error {
-	if p.desk == "" {
+	if p.folder() == "" {
 		return nil
 	}
-	return desk.SaveSettings(p.desk, p.settings)
+	return desk.SaveSettings(p.folder(), p.settings)
 }
 
 // settings reads what the owner set. HolyArrs starts the plugin again after
@@ -87,7 +149,10 @@ func settings(env func(string) (string, bool)) desk.Settings {
 
 type plugin struct {
 	target, token string
-	desk          string // folder shared with the helper; empty until the owner picks it
+	home          work.Home
+	key           bool         // there is a key for Spotify in the settings
+	inside        atomic.Bool  // the work is done here and not by a helper
+	trouble       atomic.Value // why it cannot begin here, as text
 	settings      desk.Settings
 	http          *http.Client
 }
@@ -229,14 +294,21 @@ func script(call string, v any) []byte {
 var errNoFolder = errors.New("no folder")
 
 func (p *plugin) status(seen string) []byte {
-	if p.desk == "" {
+	if t, _ := p.trouble.Load().(string); t != "" {
+		return script("page.trouble", t)
+	}
+	inside, folder := p.inside.Load(), p.folder()
+	if folder == "" {
+		if p.home.Music != "" {
+			return script("page.trouble", "begins")
+		}
 		return script("page.trouble", errNoFolder.Error())
 	}
 	if err := p.save(); err != nil {
-		log.Printf("the helper did not get the settings: %v", err)
+		log.Printf("the settings could not be passed on: %v", err)
 		return script("page.trouble", "unsaved")
 	}
-	s, err := desk.Read(p.desk)
+	s, err := desk.Read(folder)
 	if err != nil {
 		log.Printf("cannot read the status: %v", err)
 		return script("page.trouble", "unreadable")
@@ -246,9 +318,34 @@ func (p *plugin) status(seen string) []byte {
 	}
 	return script("page.show", struct {
 		desk.Status
-		Now  time.Time `json:"now"`  // the browser's clock may be wrong
-		Ours int       `json:"ours"` // what the helper's Talk should be
-	}{s, time.Now(), desk.Talk})
+		Now    time.Time `json:"now"`    // the browser's clock may be wrong
+		Ours   int       `json:"ours"`   // what the helper's Talk should be
+		Inside bool      `json:"inside"` // there is no helper, or it is not needed any more
+		Move   string    `json:"move,omitempty"`
+		Key    bool      `json:"key"`
+	}{s, time.Now(), desk.Talk, inside, p.move(&s), p.key})
+}
+
+// move says how it stands with taking the work over from the helper.
+func (p *plugin) move(s *desk.Status) string {
+	switch {
+	case p.home.Shared == "" || p.home.Music == "" || s.Version == "":
+		return ""
+	case p.inside.Load():
+		if old, err := desk.Read(p.home.Shared); err == nil && old.Version != "" {
+			return "done"
+		}
+		return ""
+	case s.Moved:
+		return "now"
+	case p.settings.Proxy != "":
+		return "proxy"
+	case s.Stays:
+		return "stays"
+	case !s.Moves:
+		return "old"
+	}
+	return "offer"
 }
 
 func (p *plugin) note(text string) []byte {
@@ -260,11 +357,15 @@ func (p *plugin) note(text string) []byte {
 	if err == nil {
 		err = json.Unmarshal(b, &n)
 	}
-	if err == nil && p.desk == "" {
+	folder := p.folder()
+	if err == nil && folder == "" {
 		err = errNoFolder
 	}
+	if err == nil && n.Do == desk.Move && p.move(&desk.Status{Version: "1", Moves: true}) != "offer" {
+		err = errors.New("the work cannot move to the plugin now")
+	}
 	if err == nil {
-		err = desk.Leave(p.desk, n.ID, n.Ask)
+		err = desk.Leave(folder, n.ID, n.Ask)
 	}
 	out := map[string]string{"id": n.ID}
 	if err != nil {

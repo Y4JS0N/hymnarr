@@ -1,7 +1,7 @@
 # Build from the repository root: docker build -f helper/Dockerfile .
 FROM golang:1.27.5 AS build
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 COPY cmd ./cmd
 COPY internal ./internal
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /helper ./cmd/helper
@@ -20,7 +20,7 @@ COPY --from=deno /deno /usr/local/bin/deno
 COPY --from=build /helper /usr/local/bin/helper
 COPY LICENSE helper/NOTICE.md /usr/share/doc/hymnarr/
 COPY --from=build /usr/local/go/LICENSE /usr/share/doc/hymnarr/LICENSE.go
-COPY helper/tag.py helper/scan.py /usr/local/lib/
+COPY internal/scripts/tag.py internal/scripts/scan.py /usr/local/lib/
 ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1
 USER 1000:1000
 ENTRYPOINT ["helper"]

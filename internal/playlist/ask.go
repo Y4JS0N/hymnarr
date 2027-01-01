@@ -33,6 +33,8 @@ const (
 	Retry  = "retry"  // do not wait for the next turn
 	Rename = "name"   // the song is called Title and is by Artists
 	Right  = "right"  // the guessed names are right
+	Same   = "same"   // the strange file is this song
+	Other  = "other"  // the strange file is another song, so fetch this one
 )
 
 const longest = 300 // letters in a name
@@ -101,6 +103,18 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 			return false, errors.New("this song is not waiting for another try")
 		}
 		x.State, x.Error, x.Next, again = "", "", time.Time{}, true
+	case Same:
+		if !x.Strange {
+			return false, errors.New("this song is settled")
+		}
+		x.Agreed, x.Strange = x.Path, false
+	case Other:
+		if !x.Strange {
+			return false, errors.New("this song is settled")
+		}
+		// Want, as it counts as fetched before.
+		x.Wrong = x.Path
+		x.Want, x.State, x.Path, x.Strange, x.Known, x.Error, x.Tries, x.Next, again = true, "", "", false, nil, "", 0, time.Time{}, true
 	case Right, Rename:
 		if err := s.name(ctx, &x, a); err != nil {
 			return false, err
@@ -118,6 +132,19 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 		// dropped link when the list that has it is dropped too.
 		if i >= count {
 			y.Want, y.Soon, y.Pick = false, false, ""
+		}
+	}
+	if a.Do == Same { // the answer may settle the song's other ids too
+		if s.past.at == nil { // no run since the start
+			s.recall()
+		}
+		for _, l := range s.State.Lists {
+			for _, y := range l.Songs {
+				if y.Strange && y.State == Here && y.Path == x.Path {
+					y.Rules = 0
+					s.compare(y)
+				}
+			}
 		}
 	}
 	return again, s.Save()

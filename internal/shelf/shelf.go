@@ -136,7 +136,7 @@ func (s *Shelf) Move(at string, t upload.Track, lib *library.Library, rename fun
 	}
 	defer os.RemoveAll(work)
 	name := "song" + filepath.Ext(at)
-	if err := duplicate(old, filepath.Join(work, name)); err != nil {
+	if err := library.Duplicate(old, filepath.Join(work, name)); err != nil {
 		return "", err
 	}
 	if err := rename(filepath.Join(work, name)); err != nil {
@@ -167,20 +167,6 @@ func (s *Shelf) Move(at string, t upload.Track, lib *library.Library, rename fun
 		os.Remove(filepath.Dir(filepath.Dir(old)))
 	}
 	return f.Path, nil
-}
-
-func duplicate(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(to)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
 }
 
 // SetAside keeps a download that is not needed, for a person to look at.
