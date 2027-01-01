@@ -90,12 +90,16 @@ func kindsOf(s string) []string {
 // and "Extended Mix".
 var around = regexp.MustCompile(`(?i)\b(version|mix|edit|original|studio|live|and|sessions?|official|album|single|audio|video|lyrics?|hd|hq|4k|remaster(ed)?)\b`)
 
+// alone are those of them that speak of a version without any other word.
+var alone = regexp.MustCompile(`(?i)\b(version|live|remaster(ed)?)\b`)
+
 // apart are the marks between the parts of a title.
 var apart = regexp.MustCompile(`[\x00()\[\]]+`)
 
-// oneWord are version words that are also the whole name of well-known songs.
-// Nobody names just the artist and "Stripped" to speak of another song.
-var oneWord = regexp.MustCompile(`(?i)^(audio|video|lyrics?|clean|explicit|cover|stripped|reprise|piano|klavier|flip|reverb|techno|tekk?|hardstyle|bootleg|mashup)$`)
+// oneWord are version words that are also the whole name of known songs, such
+// as "Stripped", "Piano Piano" or "Hardstyle 24/7". Nobody names just the artist
+// and "Stripped" to speak of another song.
+var oneWord = regexp.MustCompile(`(?i)^((audio|video|lyrics?|clean|explicit|cover|stripped|reprise|piano|klavier|orchestral?|flip|reverb|techno|tekk?|hardstyle|bootleg|mashup|karaoke|sing[\s-]*along|hd|4k)([\s\d/]+|$))+$`)
 
 // inLanguage is a version whose note names only the language.
 var inLanguage = regexp.MustCompile(`(?i)\b(japanese|korean|chinese|mandarin|english|spanish|portuguese|french|italian|german)\s+version\b`)
@@ -120,8 +124,12 @@ func onlyVersion(s string) bool {
 	for _, v := range slices.Concat(versions, noted) {
 		s = v.re.ReplaceAllString(s, " ")
 	}
-	rest := Fold(around.ReplaceAllString(s, " "))
-	return rest != whole && strings.Trim(rest, "0123456789") == ""
+	// "Studio" and "Studio 54" are songs: a word that stands around a version is
+	// none by itself.
+	if Fold(s) == whole && !alone.MatchString(s) {
+		return false
+	}
+	return strings.Trim(Fold(around.ReplaceAllString(s, " ")), "0123456789") == ""
 }
 
 func find(s string, among []version) []string {

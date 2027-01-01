@@ -122,7 +122,10 @@ func Prepare(s Song) Prepared {
 		tail := parse(s.Title[at[1]:], p.artists)
 		p.head, p.tail = Fold(s.Title[:at[0]]), tail
 		// "Artist - Title", but not "Artist - Live" of a song called like the artist.
-		name := apart.Split(dash.Split(s.Title[at[1]:], 2)[0], 2)[0]
+		name := dash.Split(s.Title[at[1]:], 2)[0]
+		if before := apart.Split(name, 2)[0]; Fold(before) != "" { // not of "[Untitled]"
+			name = before
+		}
 		if p.head != "" && slices.Contains(p.pieces, p.head) && noteKinds(s.Title[:at[0]]) == nil &&
 			Fold(name) != "" && !noise.MatchString(name) && English(name) != "official video" && kindsOf(name) == nil && !onlyVersion(name) {
 			p.title = tail
