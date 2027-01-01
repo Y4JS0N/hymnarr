@@ -134,6 +134,16 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 			y.Want, y.Soon, y.Pick = false, false, ""
 		}
 	}
+	if a.Do == Same { // the answer may settle the song's other ids too
+		for _, l := range s.State.Lists {
+			for _, y := range l.Songs {
+				if y.Strange && y.State == Here && y.Path == x.Path {
+					y.Rules = 0
+					s.compare(y)
+				}
+			}
+		}
+	}
 	return again, s.Save()
 }
 

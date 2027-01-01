@@ -340,6 +340,8 @@ func (p *plugin) move(s *desk.Status) string {
 		return "now"
 	case p.settings.Proxy != "":
 		return "proxy"
+	case s.Stays:
+		return "stays"
 	case !s.Moves:
 		return "old"
 	}

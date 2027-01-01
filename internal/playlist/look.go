@@ -213,8 +213,21 @@ func (s *Syncer) fits(x *Song) bool {
 		return true
 	}
 	// It may share the file of the same song under another id.
-	if twin := s.twin(x, want); twin != nil && twin.State == Here && twin.Path == x.Path && (twin.Agreed == x.Path || !twin.Filed.IsZero() || s.Library.Fits(x.Path, *twin.names())) {
+	its := func(y *Song) bool {
+		return y.State == Here && y.Path == x.Path && (y.Agreed == x.Path || !y.Filed.IsZero() || s.Library.Fits(x.Path, *y.names()))
+	}
+	if twin := s.twin(x, want); twin != nil && its(twin) {
 		return true
+	}
+	if x.Known != nil { // or under another spelling, as MusicBrainz said
+		is := s.alike(x, want, x.Known.ID)
+		for _, l := range s.State.Lists {
+			for _, y := range l.Songs {
+				if y.Path == x.Path && is(y) && its(y) {
+					return true
+				}
+			}
+		}
 	}
 	path, ok := s.onAlbum(x)
 	return ok && path == x.Path
@@ -349,13 +362,12 @@ func (s *Syncer) recorded(x *Song) bool {
 	return s.same(x, want, r.ID)
 }
 
-// same looks for the recording among the songs that were fetched before under
-// another id and in another spelling, and says whether there is one. A code can
-// be wrong, so the version and the length must fit too.
-func (s *Syncer) same(x *Song, want *match.Song, recording string) bool {
+// alike tells which songs are this recording under another id. A code can be
+// wrong, so the version and the length must fit too.
+func (s *Syncer) alike(x *Song, want *match.Song, recording string) func(*Song) bool {
 	made := match.Prepare(*want)
-	is := func(y *Song) bool {
-		if y.ID == x.ID || !s.State.Fetched[y.ID] || y.Recording != recording && (y.Known == nil || y.Known.ID != recording) {
+	return func(y *Song) bool {
+		if recording == "" || y.ID == x.ID || !s.State.Fetched[y.ID] || y.Recording != recording && (y.Known == nil || y.Known.ID != recording) {
 			return false
 		}
 		n := y.names()
@@ -365,6 +377,12 @@ func (s *Syncer) same(x *Song, want *match.Song, recording string) bool {
 		p := match.Prepare(*n)
 		return slices.Equal(p.Versions(), made.Versions())
 	}
+}
+
+// same looks for the recording among the songs that were fetched before under
+// another id and in another spelling, and says whether there is one.
+func (s *Syncer) same(x *Song, want *match.Song, recording string) bool {
+	is := s.alike(x, want, recording)
 	var got, gone bool
 	path := ""
 	for _, l := range s.State.Lists {
@@ -490,8 +508,8 @@ func (s *Syncer) lookAgain(x *Song, asked bool) {
 	}
 	twin := s.twin(x, want)
 	if twin != nil && twin.State == Here {
-		if s.compare(twin); twin.Strange {
-			return // the download is surer than a file in doubt
+		if s.compare(twin); twin.Strange || twin.Rules != match.Rules {
+			return // the download is surer than a file in doubt, or one nobody could compare
 		}
 	}
 	switch {

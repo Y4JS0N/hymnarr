@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Y4JS0N/hymnarr/internal/brainz"
 	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
@@ -183,5 +184,41 @@ func TestTheDownloadStaysBesideADoubt(t *testing.T) {
 				t.Errorf("other %v, asked %v: %q, %q", other, asked, x.State, x.Path)
 			}
 		}
+	}
+}
+
+// One answer settles a song under all its ids.
+func TestOneAnswerForBothIDs(t *testing.T) {
+	s, a, b := strangers(t)
+	if _, err := s.Do(context.Background(), Ask{Do: Same, Song: "a"}); err != nil || a.Strange || b.Strange {
+		t.Errorf("%v, strange: %v %v", err, a.Strange, b.Strange)
+	}
+}
+
+// What MusicBrainz put together under two spellings still fits.
+func TestTwoSpellingsOfOneRecording(t *testing.T) {
+	s, a, b := strangers(t)
+	a.Title, b.Title = "One", "Один"
+	for _, x := range []*Song{a, b} {
+		x.Known, x.Rules, x.Strange = &Known{Recording: brainz.Recording{ID: "r"}}, 0, false
+	}
+	s.recall()
+	if s.look(b); b.Strange || b.Rules != match.Rules {
+		t.Errorf("strange %v, rules %d", b.Strange, b.Rules)
+	}
+}
+
+// A pair nobody could compare is no reason to give up a download.
+func TestTheDownloadStaysWithoutAnAnswer(t *testing.T) {
+	s, a, b := strangers(t)
+	s.State.Lists[1].Songs = nil
+	s.Library = library.New([]library.File{{Path: "one", Title: "Зимнее солнце (Live)", Artists: []string{"Band"}, Seconds: 200, ISRC: "DEAAA2400001"}})
+	s.Recording = func(match.Song) (brainz.Recording, error) { return brainz.Recording{}, brainz.ErrAway }
+	a.Rules, a.Strange = 0, false
+	a.Known = &Known{Recording: brainz.Recording{ID: "r", Codes: []string{"DEAAA2400001"}}}
+	x := *b
+	x.ID, x.Link, x.State, x.Path, x.Strange = "x", "https://www.youtube.com/watch?v=x", Got, "live.opus", false
+	if s.lookAgain(&x, false); x.State != Got || a.Rules == match.Rules {
+		t.Errorf("%q, %q, rules %d", x.State, x.Path, a.Rules)
 	}
 }

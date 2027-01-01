@@ -51,6 +51,17 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// The page says what keeps the work from moving here.
+func TestWhyTheWorkCannotMove(t *testing.T) {
+	p := &plugin{home: work.Home{Shared: t.TempDir(), Music: t.TempDir()}}
+	for want, s := range map[string]desk.Status{"offer": {Moves: true}, "stays": {Stays: true}, "old": {}, "now": {Moved: true}} {
+		s.Version = "1"
+		if got := p.move(&s); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
 // The helper must not go on without a proxy it was never told of, unnoticed.
 func TestUnsavedSettings(t *testing.T) {
 	folder := filepath.Join(t.TempDir(), "desk")

@@ -183,6 +183,13 @@ func sync(ctx context.Context, args []string, known upload.Artists) error {
 	if err := sameWay("/desk", o.state); err != nil {
 		return err
 	}
+	for _, note := range []string{filepath.Join(o.state, movedNote), filepath.Join("/desk", insideNote), filepath.Join("/desk", movedDir, movedDone)} {
+		if taken, err := exists(note); err != nil {
+			return err
+		} else if taken {
+			return errInside
+		}
+	}
 	s, sources, err := o.syncer()
 	if err != nil {
 		return err

@@ -202,7 +202,7 @@ function move() {
   box.hidden = !how;
   if (!how || box.dataset.drawn === key) return;
   box.dataset.drawn = key;
-  const said = { offer: W.moveOffer, old: W.moveOld, proxy: W.moveProxy, now: W.moveNow, done: W.moveDone }[how];
+  const said = { offer: W.moveOffer, old: W.moveOld, stays: W.moveStays, proxy: W.moveProxy, now: W.moveNow, done: W.moveDone }[how];
   const ask = (next) => () => { moving = next; move(); };
   box.replaceChildren(el('p', {}, said), ...(how !== 'offer' ? [] : moving
     ? [el('p', { className: 'hint' }, W.moveHint), s.spotify && !s.key ? el('p', { className: 'sub bad-text' }, W.moveKey) : null,

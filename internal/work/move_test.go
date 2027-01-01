@@ -241,3 +241,14 @@ func TestTheKeyIsThereWhileUnpacking(t *testing.T) {
 		t.Errorf("%q, key %v, %v", s.Doing, s.Spotify, err)
 	}
 }
+
+// A sync started by hand or by a timer ends with the move too.
+func TestNoSyncBesideThePlugin(t *testing.T) {
+	defer route.Use("")
+	state := t.TempDir()
+	put(t, filepath.Join(state, movedNote), "x")
+	put(t, filepath.Join(state, "list.txt"), "https://www.youtube.com/watch?v=aaaaaaaaaaa")
+	if err := sync(context.Background(), []string{"-state", state, "-library", t.TempDir(), "-inbox", t.TempDir(), "-sources", filepath.Join(state, "list.txt")}, nil); !errors.Is(err, errInside) {
+		t.Errorf("%v", err)
+	}
+}

@@ -49,6 +49,7 @@ type Status struct {
 	Proxy   bool              `json:"proxy,omitempty"`   // it goes through a proxy
 	Spotify bool              `json:"spotify"`           // it has a key for Spotify
 	Moves   bool              `json:"moves,omitempty"`   // it can hand its work over to the plugin
+	Stays   bool              `json:"stays,omitempty"`   // it cannot, as it files no songs
 	Moved   bool              `json:"moved,omitempty"`   // it has done so
 	Lists   []List            `json:"lists"`
 	Songs   []Song            `json:"songs"`
