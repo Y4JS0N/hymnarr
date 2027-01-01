@@ -97,7 +97,7 @@ func Name(title, uploader string, known Artists) Guess {
 
 // likeVersion are names of songs that begin like a version, as "Piano Man" and
 // "Live Forever" do. "Live at the Park" and "Piano Cover" are none.
-var likeVersion = regexp.MustCompile(`(?i)^(long\s+live$|cover\s+me\b|piano\s+(man|song|in\s|on\s|and\s)|live\s+(forever|and\s|your\s|my\s|it\b|like\s|for\s|to\s|a\s+(little|lie|life)\b|in\s+the\s+moment|while\s|free\b|life\b|is\s|wire\b))`)
+var likeVersion = regexp.MustCompile(`(?i)^(long\s+live$|cover\s+me\b|piano\s+(man|song|in\s|on\s|and\s)|live\s+(forever|and\s|your\s|my\s|it\b|like\s|for\s|to\s|a\s+(little|lie|life|dream|new|good|better|million|day|moment)\b|in\s+the\s+moment|while\s|free\b|life\b|is\s|wire\b))`)
 
 // onAir are notes that begin like those names.
 var onAir = regexp.MustCompile(`(?i)^live\s+to\s+(air|tape|vinyl|dvd)\b|^live\s+for\s.*\b(radio|bbc|npr|kexp|tv|fm|sessions?)\b`)

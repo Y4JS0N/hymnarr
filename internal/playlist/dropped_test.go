@@ -94,4 +94,18 @@ func TestADroppedPlaylistKeepsToItsOwnFile(t *testing.T) {
 	// Another list that would like the name gets a free one.
 	a.Name = "My List (2)"
 	check("wanted by another", map[string]string{"My List (2)": "2 new", "My List (2) (2)": "1"})
+
+	// A list that could not write its new file does not hold on to the old one.
+	if err := os.WriteFile(filepath.Join(dir, "Taken.m3u"), []byte(header+"../mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := list("c", &Song{Track: song("c", "One")})
+	c.Name = "Other"
+	l.State.Lists = append(l.State.Lists, c)
+	check("a third", map[string]string{"Other": "1"})
+	c.Name, a.Name = "Taken", "Other"
+	check("could not move", map[string]string{"Other": "1"})
+	if c.Off = true; c.File != "" || a.File != "Other" {
+		t.Errorf("the files are %q and %q", c.File, a.File)
+	}
 }

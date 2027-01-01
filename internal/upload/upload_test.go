@@ -72,6 +72,7 @@ func TestName(t *testing.T) {
 		{"Passenger | Live to Air", "Passenger", "Passenger", "Passenger (Live to Air)", false},
 		{"Passenger | Live for the Night (Official Video)", "Passenger", "Passenger", "Live for the Night", true},
 		{"Passenger | Live to Rise [Official Video]", "Passenger", "Passenger", "Live to Rise", true},
+		{"Passenger | Live a Dream (Official Video)", "Passenger", "Passenger", "Live a Dream", true},
 		{"miss you :( - Marla", "Marla", "Marla", "miss you :(", true},
 		{"Passenger | Live for the Moment", "Passenger", "Passenger", "Live for the Moment", true},
 		{"Passenger | Live at the Park – London", "Passenger", "Passenger", "Passenger (Live at the Park – London)", false},

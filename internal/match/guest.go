@@ -71,7 +71,7 @@ var (
 	// in "Blade Runner 2049" it is a part of the name.
 	yearOf = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]\s*$`)
 	// part is the word in front of a film's number, as in "Dune: Part Two".
-	part = regexp.MustCompile(`(?i)[\s:,-]+(?:part|pt\.?|vol\.?|volume|chapter)\s+(\S+)\s*$`)
+	part = regexp.MustCompile(`(?i)[\s:,(\[-]+(?:part|pt\.?|vol\.?|volume|chapter)\s+([^\s)\]]+)[)\]]?\s*$`)
 	// numbered is a film's name and the number of its part.
 	numbered = regexp.MustCompile(`^(.*?)(\d*)$`)
 )
@@ -129,6 +129,9 @@ func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
 		return true
 	}
 	a, b := numbered.FindStringSubmatch(p.film), numbered.FindStringSubmatch(q.film)
+	if a[1] == b[1] && (a[2] != "" && a[2] == q.year || b[2] != "" && b[2] == p.year) { // "Halloween 1978"
+		return false
+	}
 	return !alike(p.film, q.film) || a[1] == b[1] && a[2] != b[2] // "Halloween" and "Halloween II"
 }
 

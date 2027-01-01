@@ -121,7 +121,14 @@ func (s *Syncer) Write(dir, up string) error {
 		}
 		files[strings.ToLower(name)] = true
 		path, text := filepath.Join(dir, name+".m3u"), l.M3U(s.Library, up)
-		ours := func() { renamed, l.File = renamed || l.File != name, name }
+		ours := func() {
+			for _, o := range s.State.Lists { // one that could not write its new file may still have this name
+				if o != l && strings.EqualFold(o.File, name) {
+					renamed, o.File = true, ""
+				}
+			}
+			renamed, l.File = renamed || l.File != name, name
+		}
 		old, err := os.ReadFile(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
