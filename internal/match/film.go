@@ -32,6 +32,9 @@ type movie struct {
 	numbered int
 }
 
+// wording is what may stand in front of "Soundtrack", as in "A Netflix Original Series Soundtrack".
+const wording = `(?:an?|the|original|official|complete|motion\s+picture|film|movie|video|game|series|television|tv|netflix|hbo)`
+
 var (
 	// filmed is the name of a film in quotes.
 	filmed = regexp.MustCompile(`(?i)\bfrom\s+[^"“”„«»()\[\]]{0,40}["“„«]([^"“”»]+)`)
@@ -39,12 +42,13 @@ var (
 	yearOf   = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]`)
 	lastYear = regexp.MustCompile(`\s+((?:19|20)\d\d)\s*$`)
 	// soundtrack is what may stand behind a film's name.
-	soundtrack = regexp.MustCompile(`(?i)(?:\s*[(\[]an?\s[^()\[\]]*\b|[\s,/:(\[–—-]+)(?:(?:original\s+)?(?:(?:motion\s+picture|series)\s+)?(?:soundtrack|ost)|original\s+(?:(?:motion\s+picture|television|tv|series|game)\s+)?score|original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album)\b.*$`)
+	soundtrack = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:` + wording + `\s+)*(?:soundtrack|ost)|(?:` + wording + `\s+)*original\s+(?:` + wording + `\s+)*score|original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album)\b.*$`)
 	// edition may also stand in front of a subtitle: "Star Wars Special Edition: A New Hope".
-	edition = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:super\s+)?deluxe|remaster(?:ed)?|uncut|director['’]?s\s+cut|(?:expanded|extended|special|anniversary|collector['’]?s)\s+edition)\b[^:–—-]*`)
+	edition = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:super\s+)?deluxe|remaster(?:ed)?|uncut|director['’]?s\s+cut|(?:\d+th\s+)?(?:expanded|extended|special|anniversary|collector['’]?s)\s+edition)\b[^:–—-]*`)
 	// partOf is the number of a film, with a word in front of it or without one:
 	// "Dune: Part Two", "Camp Rock 2", "Halloween II", "Final Fantasy X-2".
-	partOf = regexp.MustCompile(`[\s:,(\[–—-](?i:(part|pt|vol|volume|chapter|season|series|episode))\b\.?[\s–—-]*((?i:one|two|three|four|five|six|seven|eight|nine|ten|[ivx]+)|\d+)\b|[\s:–—-](\d{1,2}|[ivx]{2,}|[IVX]+)(?:[.-](\d+)\b|(½|\s1/2\b)|\b)`)
+	partOf   = regexp.MustCompile(`[\s:,(\[–—-](?i:(part|pt|vol|volume|chapter|season|series|saison|serie|stagione|temporada|staffel|episode))\b\.?[\s–—-]*((?i:one|two|three|four|five|six|seven|eight|nine|ten|[ivx]+)|\d+)\b|[\s:–—-](\d{1,2}|[ivx]{2,}|[IVX]+)(?:[.-](\d+)\b|(½|\s1/2\b)|\b)`)
+	inDigits = regexp.MustCompile(`\d-$`)
 	// single is a numeral that may be a mere letter, if another one is tied to it.
 	single   = regexp.MustCompile(`^[IVX]$`)
 	lettered = regexp.MustCompile(`^-\pL`)
@@ -89,7 +93,8 @@ func filmIn(title string) (f movie) {
 	for _, at := range partOf.FindAllStringSubmatchIndex(name, -1) {
 		from, to := max(at[4], at[6]), max(at[5], at[7])
 		n := partNumber(name[from:to])
-		if n == 0 || at[6] >= 0 && single.MatchString(name[from:to]) && lettered.MatchString(name[to:]) ||
+		if n == 0 || at[6] >= 0 && inDigits.MatchString(name[:at[0]+1]) || // "9-1-1"
+			at[6] >= 0 && single.MatchString(name[from:to]) && lettered.MatchString(name[to:]) ||
 			name[at[0]:to] == " I" && goesOn.MatchString(name[to:]) { // "The X-Files", "What I Did"
 			continue
 		}
@@ -105,7 +110,7 @@ func filmIn(title string) (f movie) {
 			switch strings.ToLower(name[at[2]:at[3]]) {
 			case "episode":
 				f.episode = true
-			case "season", "series":
+			case "season", "series", "saison", "serie", "stagione", "temporada", "staffel":
 				f.season = true
 			}
 		}
