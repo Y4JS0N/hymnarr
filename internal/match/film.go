@@ -29,7 +29,7 @@ var (
 	yearOf   = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]`)
 	lastYear = regexp.MustCompile(`\s+((?:19|20)\d\d)\s*$`)
 	// soundtrack is what may stand behind a film's name.
-	soundtrack = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:original\s+)?(?:motion\s+picture\s+)?(?:soundtrack|ost)|original\s+(?:motion\s+picture\s+)?score|music\s+from)\b.*$`)
+	soundtrack = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:original\s+)?(?:motion\s+picture\s+)?(?:soundtrack|ost)|original\s+(?:(?:motion\s+picture|television|tv|series|game)\s+)?(?:score|movie|series)|music\s+from|the\s+album|(?:super\s+)?deluxe|(?:expanded|extended|special|anniversary|collector['’]?s)\s+edition)\b.*$`)
 	// partOf is the number of a film, with a word in front of it or without one:
 	// "Dune: Part Two", "Camp Rock 2", "Halloween II", "Final Fantasy X-2".
 	partOf = regexp.MustCompile(`[\s:,(\[–—-](?i:part|pt|vol|volume|chapter|season|(episode))\b\.?\s*([A-Za-z]+|\d+)\b|[\s:–—-](\d{1,2}|[ivx]{2,}|[IVX]+)(?:[.-](\d+)\b|(½)|\b)`)
@@ -126,7 +126,7 @@ func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
 }
 
 // unnumbered says whether f is g without its number: "Thor: Ragnarok" is "Thor
-// 3: Ragnarok", "Dune" is "Dune: Part One", and "Step Up 3D" is "Step Up 3".
+// 3: Ragnarok", and "Dune" is "Dune: Part One".
 func (f movie) unnumbered(g movie) bool {
 	one := slices.Equal(f.parts, []int{1}) && f.sub == ""
 	if len(f.parts) > 0 && len(g.parts) > 1 && slices.Equal(f.parts, g.parts[1:]) && f.text == g.text && g.sub != "" { // "Mockingjay, Part 2"
@@ -139,14 +139,25 @@ func (f movie) unnumbered(g movie) bool {
 	if front, ok := strings.CutSuffix(f.text, the(g.sub)); ok && len(g.sub) >= 4 && (!one || len(g.parts) == 1) && (the(front) == "" || alike(front, g.base)) {
 		return true
 	}
-	// The "V" in "Batman V Superman" is no number, if the other title has it as well.
-	if !one && min(len(f.whole), len(g.whole)) > len(g.base)+3 && (strings.HasPrefix(f.whole, g.whole) || strings.HasPrefix(g.whole, f.whole)) {
+	if one {
+		return false
+	}
+	// "The 39 Steps" is "39 Steps". The "V" in "Batman V Superman" is no number,
+	// if the other title has it as well.
+	short, long := f.whole, g.whole
+	if len(short) > len(long) {
+		short, long = long, short
+	}
+	if len(short) >= 4 && strings.HasSuffix(long, short) || len(short) > len(g.base)+3 && strings.HasPrefix(long, short) {
+		return true
+	}
+	// "Pushpa2" is "Pushpa 2", and "Step Up 3D" is "Step Up 3".
+	if behind, ok := strings.CutPrefix(f.whole, g.base+strconv.Itoa(g.parts[0])); ok && len(g.parts) == 1 && strings.TrimLeft(behind, "0123456789") == behind {
 		return true
 	}
 	first := slices.Equal(g.parts, []int{1})
-	return !one && ((g.episode || first) && (f.text == g.text || sameBase(f.text, g.base)) ||
-		first && len(f.text) >= 4 && strings.HasPrefix(g.base, f.text) || // "Guardians: Awesome Mix Vol. 1"
-		g.parts[0] == 3 && f.text == g.base+"3d")
+	return (g.episode || first) && (f.text == g.text || sameBase(f.text, g.base)) ||
+		first && len(f.text) >= 4 && strings.HasPrefix(g.base, f.text) // "Guardians: Awesome Mix Vol. 1"
 }
 
 // sameBase is stricter than alike, as "Call of Duty" begins more than one name.
