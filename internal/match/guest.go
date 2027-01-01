@@ -3,7 +3,6 @@ package match
 import (
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 )
@@ -17,8 +16,6 @@ var (
 	onVideo = regexp.MustCompile(`(?i)(\S)\s+(official\s+)?(music\s+|lyrics?\s+)?(video|audio|lyrics?)\s*$`)
 	// pink finds an "i" written as "!", as in "P!nk".
 	pink = regexp.MustCompile(`(\pL)!(\pL)`)
-	// filmed is the film a song is from, if its name is quoted.
-	filmed = regexp.MustCompile(`(?i)\bfrom\s+[^"“”„«»()\[\]]{0,40}["“„«]([^"“”»]+)`)
 )
 
 // visitors are the guests a title speaks of, folded, and the words they are
@@ -66,40 +63,6 @@ func (v *visitors) has(name string) bool {
 	return false
 }
 
-var (
-	// yearOf is the year behind a film's name. Other titles may leave it out, but
-	// in "Blade Runner 2049" it is a part of the name.
-	yearOf = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]\s*$`)
-	// part is the word in front of a film's number, as in "Dune: Part Two".
-	part = regexp.MustCompile(`(?i)[\s:,(\[-]+(?:part|pt\.?|vol\.?|volume|chapter)\s+([^\s)\]]+)[)\]]?\s*$`)
-	// numbered is a film's name and the number of its part.
-	numbered = regexp.MustCompile(`^(.*?)(\d*)$`)
-)
-
-var ordinals = []string{"one", "two", "three", "four", "five", "six", "seven", "eight"}
-
-// filmIn is the film a title speaks of, with "Part II" as "2", and its year.
-func filmIn(title string) (film, year string) {
-	m := filmed.FindStringSubmatch(translate(title, anywhere, inNote))
-	if m == nil {
-		return "", ""
-	}
-	if y := yearOf.FindStringSubmatch(m[1]); y != nil {
-		year = y[1]
-	}
-	name := yearOf.ReplaceAllString(m[1], "")
-	if n := part.FindStringSubmatchIndex(name); n != nil {
-		number := name[n[2]:n[3]]
-		if i := slices.Index(ordinals, strings.ToLower(number)); i >= 0 {
-			number = strconv.Itoa(i + 1)
-		}
-		if name = name[:n[0]]; number != "1" && !strings.EqualFold(number, "i") { // "Dune" is "Dune: Part One"
-			name += " " + number
-		}
-	}
-	return spellOne(name).spelt, year
-}
-
 // otherGuests says whether both titles name guests and have none in common, as
 // "Song (feat. A)" and "Song (feat. B)". A title without a guest says nothing,
 // since many sites leave them out.
@@ -117,22 +80,6 @@ func (p *Prepared) otherGuests(q *Prepared) bool {
 			slices.ContainsFunc(by.pieces, v.has)
 	}
 	return !known(&p.guests, q) && !known(&q.guests, p)
-}
-
-// otherFilm says whether the titles name different films, as every film has its
-// "Main Theme". One film may have two names, so the same length clears it.
-func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
-	if off <= 2 || p.film == "" || q.film == "" || latin([]string{p.film}) != latin([]string{q.film}) {
-		return false
-	}
-	if p.year != "" && q.year != "" && p.year != q.year { // "Godzilla (1998)" and "Godzilla (2014)"
-		return true
-	}
-	a, b := numbered.FindStringSubmatch(p.film), numbered.FindStringSubmatch(q.film)
-	if a[1] == b[1] && (a[2] != "" && a[2] == q.year || b[2] != "" && b[2] == p.year) { // "Halloween 1978"
-		return false
-	}
-	return !alike(p.film, q.film) || a[1] == b[1] && a[2] != b[2] // "Halloween" and "Halloween II"
 }
 
 // alike says whether two names may be one, also when one is cut short.
