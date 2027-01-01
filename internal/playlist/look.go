@@ -92,7 +92,7 @@ func (s *Syncer) twin(of *Song, want *match.Song) (found *Song) {
 					return x
 				case x.State == Got && s.waiting(x.Path):
 					found = x
-				case found == nil:
+				case found == nil && !x.Want: // a person still waits for that one
 					found = &Song{State: Gone}
 				}
 			}
@@ -489,6 +489,11 @@ func (s *Syncer) lookAgain(x *Song, asked bool) {
 		return
 	}
 	twin := s.twin(x, want)
+	if twin != nil && twin.State == Here {
+		if s.compare(twin); twin.Strange {
+			return // the download is surer than a file in doubt
+		}
+	}
 	switch {
 	case twin != nil && twin.State == Here:
 		s.share(x, twin)

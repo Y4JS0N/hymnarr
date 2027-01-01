@@ -61,6 +61,11 @@ func sameWay(folder, state string) error {
 	return route.Use(s.Proxy)
 }
 
+// hasKey says whether Spotify can be read.
+func hasKey() bool {
+	return os.Getenv("SPOTIFY_CLIENT_ID") != "" && os.Getenv("SPOTIFY_CLIENT_SECRET") != ""
+}
+
 func tools() (*fetch.Getter, *spotify.Client) {
 	client := route.Client(30 * time.Second)
 	sp := &spotify.Client{ID: os.Getenv("SPOTIFY_CLIENT_ID"), Secret: os.Getenv("SPOTIFY_CLIENT_SECRET"), HTTP: client}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/Y4JS0N/hymnarr/internal/child"
@@ -222,5 +223,21 @@ func TestEachErrorHasItsVersion(t *testing.T) {
 	}
 	if a, b := said("{"), said("[]"); a.Error == b.Error || a.Version == b.Version || a.Version == "1" {
 		t.Errorf("%q has version %s, %q has %s", a.Error, a.Version, b.Error, b.Version)
+	}
+}
+
+// The first start takes a while, and the key must not seem to be missing then.
+func TestTheKeyIsThereWhileUnpacking(t *testing.T) {
+	old := child.Start
+	child.Start = nil
+	defer func() { child.Start = old }()
+	t.Setenv("SPOTIFY_CLIENT_ID", "id")
+	t.Setenv("SPOTIFY_CLIENT_SECRET", "secret")
+	h := Home{Data: t.TempDir(), Music: t.TempDir(), Packages: fstest.MapFS{}}
+	if err := h.work(context.Background()); err == nil {
+		t.Fatal("it works without programs")
+	}
+	if s, err := desk.Read(h.Desk()); err != nil || s.Doing != "unpack" || !s.Spotify {
+		t.Errorf("%q, key %v, %v", s.Doing, s.Spotify, err)
 	}
 }

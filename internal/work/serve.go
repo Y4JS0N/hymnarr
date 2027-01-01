@@ -101,7 +101,7 @@ func serve(ctx context.Context, args []string, known upload.Artists) error {
 	v.start = desk.Settings{Limit: v.limit, Hours: int(v.every.Hours())}
 	v.Between = func(doing string) bool { return v.between(ctx, doing) }
 	v.status.Moves = !v.inside && v.canMove() == nil
-	v.status.Spotify = os.Getenv("SPOTIFY_CLIENT_ID") != "" && os.Getenv("SPOTIFY_CLIENT_SECRET") != ""
+	v.status.Spotify = hasKey()
 	v.status.Answers = map[string]string{}
 	if v.rested(ctx) {
 		v.wait(ctx)

@@ -69,7 +69,7 @@ func (h Home) work(ctx context.Context) error {
 		}
 	}
 	if child.Start == nil {
-		h.tell(&desk.Status{Version: "2", Running: true, Doing: "unpack"})
+		h.tell(&desk.Status{Version: "2", Running: true, Doing: "unpack", Spotify: hasKey()})
 		kit, err := bundle.Open(h.Data, h.Packages)
 		if err != nil {
 			return err

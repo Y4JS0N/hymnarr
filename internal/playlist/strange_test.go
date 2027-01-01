@@ -163,3 +163,25 @@ func TestTheRightFileUnderTheRefusedName(t *testing.T) {
 		t.Errorf("%q, %q, refused %q", a.State, a.Path, a.Wrong)
 	}
 }
+
+// A fresh download is surer than a file in doubt, and a song somebody waits for
+// was not removed.
+func TestTheDownloadStaysBesideADoubt(t *testing.T) {
+	for _, other := range []bool{false, true} {
+		for _, asked := range []bool{false, true} {
+			s, a, b := strangers(t)
+			if other {
+				s.State.Lists[1].Songs = nil // only a has the recording
+				if _, err := s.Do(context.Background(), Ask{Do: Other, Song: "a"}); err != nil {
+					t.Fatal(err)
+				}
+				a.State = NoMatch
+			}
+			x := *b
+			x.ID, x.Link, x.State, x.Path, x.Strange = "x", "https://www.youtube.com/watch?v=x", Got, "live.opus", false
+			if s.lookAgain(&x, asked); x.State != Got || x.Path != "live.opus" {
+				t.Errorf("other %v, asked %v: %q, %q", other, asked, x.State, x.Path)
+			}
+		}
+	}
+}
