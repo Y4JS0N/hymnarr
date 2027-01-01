@@ -20,12 +20,13 @@ type movie struct {
 	// episode says that the number counts in a saga, whose first film may go by
 	// the bare name: "Star Wars: Episode IV" is also just "Star Wars".
 	episode bool
-	// noted says that a note in brackets ends the name: "KGF Chapter 2 (Hindi)".
-	noted bool
+	// noted says that a note in brackets ends the name, and onlyNoted that
+	// nothing else follows the number: "KGF Chapter 2 (Hindi)".
+	noted, onlyNoted bool
 	// season says that it is a series. "Scream: Season 2" is not the film "Scream 2".
 	season bool
-	// volume says that an album is counted, of a film or of a series.
-	volume bool
+	// numbered is how much of whole the name and its first number take up.
+	numbered int
 }
 
 var (
@@ -35,7 +36,7 @@ var (
 	yearOf   = regexp.MustCompile(`\s*[(\[]((?:19|20)\d\d)[)\]]`)
 	lastYear = regexp.MustCompile(`\s+((?:19|20)\d\d)\s*$`)
 	// soundtrack is what may stand behind a film's name.
-	soundtrack = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:original\s+)?(?:(?:motion\s+picture|series)\s+)?(?:soundtrack|ost)|original\s+(?:(?:motion\s+picture|television|tv|series|game)\s+)?score|original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album)\b.*$`)
+	soundtrack = regexp.MustCompile(`(?i)(?:\s*[(\[][^()\[\]]*\b|[\s,/:(\[–—-]+)(?:(?:original\s+)?(?:(?:motion\s+picture|series)\s+)?(?:soundtrack|ost)|original\s+(?:(?:motion\s+picture|television|tv|series|game)\s+)?score|original\s+(?:tv|television)\s+(?:movie|series)|music\s+from|the\s+album)\b.*$`)
 	// edition may also stand in front of a subtitle: "Star Wars Special Edition: A New Hope".
 	edition = regexp.MustCompile(`(?i)[\s,/:(\[–—-]+(?:(?:super\s+)?deluxe|remaster(?:ed)?|uncut|director['’]?s\s+cut|(?:expanded|extended|special|anniversary|collector['’]?s)\s+edition)\b[^:–—-]*`)
 	// partOf is the number of a film, with a word in front of it or without one:
@@ -102,8 +103,6 @@ func filmIn(title string) (f movie) {
 				f.episode = true
 			case "season", "series":
 				f.season = true
-			case "vol", "volume":
-				f.volume = true
 			}
 		}
 		add(name[end:at[0]])
@@ -114,10 +113,13 @@ func filmIn(title string) (f movie) {
 	if y := lastYear.FindStringSubmatch(last); y != nil && len(f.parts) > 0 && f.year == 0 {
 		f.year, last = partNumber(y[1]), lastYear.ReplaceAllString(last, "")
 	}
-	f.noted = strings.HasSuffix(strings.TrimSpace(last), ")")
 	add(last)
+	last = strings.TrimLeft(strings.TrimSpace(words[len(words)-1]), ")] ")
+	f.noted = strings.HasSuffix(last, ")") || strings.HasSuffix(last, "]")
+	f.onlyNoted = f.noted && strings.IndexAny(last, "([") == 0
 	fold := func(s ...string) string { return spellOne(strings.Join(s, " ")).spelt }
 	f.whole, f.text, f.base, f.sub = fold(whole...), fold(words...), fold(words[0]), fold(words[1:]...)
+	f.numbered = len(fold(whole[:min(2, len(whole))]...))
 	return f
 }
 
@@ -131,7 +133,7 @@ func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
 	if a.year > 0 && b.year > 0 && max(a.year, b.year)-min(a.year, b.year) > 1 { // sites often disagree by one
 		return true
 	}
-	if a.season != b.season && !a.volume && !b.volume && len(a.parts) > 0 && len(b.parts) > 0 && a.parts[0]+b.parts[0] > 2 {
+	if a.season != b.season && len(a.parts) > 0 && len(b.parts) > 0 && a.parts[0]+b.parts[0] > 2 {
 		return true
 	}
 	if a.whole == b.whole || a.unnumbered(b) || b.unnumbered(a) {
@@ -161,7 +163,7 @@ func (f movie) unnumbered(g movie) bool {
 		return false
 	}
 	the := func(s string) string { return strings.TrimPrefix(s, "the") }
-	if front, ok := strings.CutSuffix(f.text, the(g.sub)); ok && !(f.noted && g.noted) && len(g.sub) >= 4 && (!one || len(g.parts) == 1) && (the(front) == "" || alike(front, g.base)) {
+	if front, ok := strings.CutSuffix(f.text, the(g.sub)); ok && !(f.noted && g.onlyNoted) && len(g.sub) >= 4 && (!one || len(g.parts) == 1) && (the(front) == "" || alike(front, g.base)) {
 		return true
 	}
 	if one {
@@ -173,7 +175,7 @@ func (f movie) unnumbered(g movie) bool {
 	if len(short) > len(long) {
 		short, long = long, short
 	}
-	if len(short) >= 4 && strings.HasSuffix(long, short) || len(short) > len(g.base)+3 && strings.HasPrefix(long, short) {
+	if len(short) >= 4 && strings.HasSuffix(long, short) || len(short) > g.numbered && strings.HasPrefix(long, short) {
 		return true
 	}
 	// "Pushpa2" is "Pushpa 2", and "Step Up 3D" is "Step Up 3".
