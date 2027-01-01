@@ -33,6 +33,8 @@ const (
 	Retry  = "retry"  // do not wait for the next turn
 	Rename = "name"   // the song is called Title and is by Artists
 	Right  = "right"  // the guessed names are right
+	Same   = "same"   // the strange file is this song
+	Other  = "other"  // the strange file is another song, so fetch this one
 )
 
 const longest = 300 // letters in a name
@@ -101,6 +103,17 @@ func (s *Syncer) Do(ctx context.Context, a Ask) (again bool, err error) {
 			return false, errors.New("this song is not waiting for another try")
 		}
 		x.State, x.Error, x.Next, again = "", "", time.Time{}, true
+	case Same:
+		if !x.Strange {
+			return false, errors.New("this song is settled")
+		}
+		x.Agreed, x.Strange = x.Path, false
+	case Other:
+		if !x.Strange {
+			return false, errors.New("this song is settled")
+		}
+		// Want, as it counts as fetched before.
+		x.Want, x.State, x.Path, x.Strange, x.Known, x.Error, x.Tries, x.Next, again = true, "", "", false, nil, "", 0, time.Time{}, true
 	case Right, Rename:
 		if err := s.name(ctx, &x, a); err != nil {
 			return false, err

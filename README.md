@@ -10,15 +10,35 @@ Keeps a music library in step with playlists on Spotify and YouTube. Paste a lin
 - **Files like Lidarr:** `Artist/Album (Year)/01 Title.opus`, or `Artist/Singles` for songs without an album. No file is ever replaced.
 - **Tags** cover, synced lyrics, genre and volume, and writes `.m3u` playlists.
 
-## Two parts
-
-A HolyArrs plugin can bring FFmpeg along, and other programs only if HolyArrs agrees first. Downloading also needs yt-dlp, which needs programs of its own and new versions often. So there is a **plugin**, which is the page, and a **helper**, a container that does the work. They talk through one shared folder and open no port.
-
-**Planned:** one plugin with everything inside and no helper to set up. HolyArrs is open to it, but it is a bigger rebuild and will take some time. Until then the two parts stay and get updates.
-
 ## Set up
 
-You need HolyArrs 1.4 or newer in Docker, on a computer with a 64-bit Intel, AMD or ARM processor. The steps are for Docker Compose; without it, see [docker run](#docker-run) and [Unraid](#unraid).
+You need HolyArrs 1.4 or newer in Docker, on a computer with an Intel, AMD or ARM processor, and about 250 MB of free space. HolyArrs must see your music folder and be allowed to write there.
+
+1. **Install Hymnarr** on the Plugins page of HolyArrs and choose your **music folder**, the one that holds your artist folders. Leave the other folder empty.
+2. Is the music folder still empty? Then turn on **My music folder is still empty** in the plugin's settings.
+3. For **Spotify links**, make a free app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret in the settings. Other links need no account.
+4. Open Hymnarr and paste a link.
+
+Everything Hymnarr needs is in the plugin. Downloads go out directly through HolyArrs. To send them through a VPN or a proxy of your own, use [the helper](#with-the-helper) instead.
+
+YouTube changes often, and then yt-dlp needs an update. It comes with the next version of the plugin, which HolyArrs has to check first. The helper's image is built anew every week, so it is usually faster.
+
+## From the helper to the plugin
+
+Until 0.1.18 Hymnarr always needed a helper container. It still works as before, and you can keep it. To do without it:
+
+1. Update the helper and the plugin to 0.2.0 or newer.
+2. Enter your Spotify key in the plugin's settings, if you have one, and choose your music folder for the plugin **as well as** the shared folder. It must be the same music folder the helper uses.
+3. Open Hymnarr and press **Move the work here**.
+4. Once the page says that the work has moved, remove the helper container and take the shared folder away from the plugin.
+
+Links, removed songs, playlists and downloads on their way come along, and nothing is downloaded twice. The two never work at the same time. Is your helper behind a VPN? Then keep it, as the plugin does not go through that VPN.
+
+To go back, take the music folder away from the plugin first. Then delete the file `moved` in the helper's `state` folder and the file `inside` in the shared folder. The helper goes on from where it stopped, without what happened in the plugin since.
+
+## With the helper
+
+The helper is a container that does the work instead of the plugin. The two talk through one shared folder and open no port. The steps are for Docker Compose; without it, see [docker run](#docker-run) and [Unraid](#unraid). It runs on 64-bit Intel, AMD and ARM processors.
 
 HolyArrs and the helper must run as the **same user**, or they cannot read each other's files. That is the `PUID` and `PGID` of HolyArrs: usually `1000:1000`, on Unraid `99:100`, on Synology often `1026:100` (`id <user>` shows it). Use yours wherever `1000:1000` stands below.
 
@@ -55,7 +75,7 @@ Is your music folder still empty? Then add `-new-library` to the end of `command
 
 **3. Start it** with `docker compose up -d`.
 
-**4. Install Hymnarr** on the Plugins page of HolyArrs and choose `/desk` as its folder. Open Hymnarr and paste a link.
+**4. Install Hymnarr** on the Plugins page of HolyArrs and choose `/desk` as the folder shared with the helper. Leave the music folder empty. Open Hymnarr and paste a link.
 
 ### docker run
 
@@ -90,19 +110,21 @@ Then remove the HolyArrs container and start it again with your usual command pl
 
 ### Good to know
 
-**Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard) and enter its id and secret above. Other links need no account. A Bandcamp page that leads to the artist's own website is not followed.
+**Spotify links** need a free key: make an app at [developer.spotify.com](https://developer.spotify.com/dashboard). The plugin has it in its settings, and the helper in `compose.yml`. A Bandcamp page that leads to the artist's own website is not followed.
 
-**Updates:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.1.18` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
+**Updates of the helper:** `docker compose pull && docker compose up -d`. The image is built again every week with the newest yt-dlp; a version such as `:0.2.0` stays as it was. If downloads start to fail, update first. With `docker run`: `docker pull ghcr.io/y4js0n/hymnarr-helper`, `docker rm -f hymnarr-helper`, then the command from above again.
 
-**Removing the plugin does not stop the helper**; it goes on downloading. Stop it with `docker compose rm -sf hymnarr-helper` and take it out of `compose.yml`, or with `docker rm -f hymnarr-helper`. On Unraid, remove its container. Your music and playlists stay.
+**Removing the plugin does not stop a helper**; it goes on downloading. Stop it with `docker compose rm -sf hymnarr-helper` and take it out of `compose.yml`, or with `docker rm -f hymnarr-helper`. On Unraid, remove its container. Your music and playlists stay.
 
-**Something wrong?** `docker compose logs hymnarr-helper` (or `docker logs hymnarr-helper`) says what. "Cannot write to the folder" and "the settings cannot be read" mostly mean that the two run as different users.
+**Something wrong?** The log of HolyArrs says what, under the name of the plugin. With the helper, `docker compose logs hymnarr-helper` (or `docker logs hymnarr-helper`) says it. "Cannot write to the folder" and "the settings cannot be read" mostly mean that the two run as different users.
 
 **"The site is refusing Hymnarr for now"?** Its bot check turned the download away. Since September 2026 Bandcamp does that to yt-dlp for many people, with and without a VPN ([yt-dlp #17618](https://github.com/yt-dlp/yt-dlp/issues/17618)), so Bandcamp links may not work at the moment. Hymnarr does not get around such checks; it tries again later, and waits longer each time a song is refused.
 
-**"Could not read part of the library"?** The page names what the helper may not read. It goes on without those folders, and songs it knew there still count as yours. Give its user the right to read them. If too much is locked, it downloads nothing until you do. Recycle bins and other system folders of a NAS, such as `#recycle` and `@eaDir`, are passed over, and so is everything that starts with a dot. Hymnarr does not follow links inside the music folder: if an artist folder is only a link to another place, the first two new songs for it wait in the inbox, and the rest are not downloaded until it is a real folder.
+**"Could not read part of the library"?** The page names what Hymnarr may not read. It goes on without those folders, and songs it knew there still count as yours. Give the user of HolyArrs, or of the helper, the right to read them. If too much is locked, it downloads nothing until you do. Recycle bins and other system folders of a NAS, such as `#recycle` and `@eaDir`, are passed over, and so is everything that starts with a dot. Hymnarr does not follow links inside the music folder: if an artist folder is only a link to another place, the first two new songs for it wait in the inbox, and the rest are not downloaded until it is a real folder.
 
 **White page, or "could not load its own files"?** A login page in front of HolyArrs, such as Authelia or Tinyauth, stops the page's files: HolyArrs shows plugin pages in a closed frame, which sends no login cookies. Let the path `/api/v1/plugin-page-files/` through without that login. HolyArrs protects those files with a random address of its own.
+
+**"Is this the same song?"** An older version took a file in your library for the song you wanted, and the newer one is not sure any more. You decide; nothing is downloaded until then.
 
 ## Where the playlists go
 
@@ -121,11 +143,13 @@ Do not change `command` alone: the old files would stay, and every playlist woul
 
 ## Connection and pace
 
-The plugin's settings in HolyArrs decide how the helper reaches the internet. It connects **directly** unless you enter a **proxy** (`http://` or `socks5://`), such as the one of a VPN container. With a proxy set, everything the helper does goes through it, and it stops rather than connect without it. The address, with its password, is in `desk/settings.json`, which only the user of HolyArrs and the helper can read; delete that file once you have removed Hymnarr and stopped the helper. You can also put the whole helper into a VPN container's network with `network_mode: container:<name>` and leave the proxy empty.
+The plugin itself always goes out through HolyArrs. It cannot use your own proxy, and with one entered it downloads nothing rather than go out without it.
+
+The plugin's settings in HolyArrs also decide how the helper reaches the internet. It connects **directly** unless you enter a **proxy** (`http://` or `socks5://`), such as the one of a VPN container. With a proxy set, everything the helper does goes through it, and it stops rather than connect without it. The address, with its password, is in `desk/settings.json`, which only the user of HolyArrs and the helper can read; delete that file once you have removed Hymnarr and stopped the helper. You can also put the whole helper into a VPN container's network with `network_mode: container:<name>` and leave the proxy empty.
 
 YouTube refuses many VPN addresses, and any address that asks too fast. The settings for songs per sync, the pause between songs and the time between syncs keep it slow.
 
-## Options
+## Options of the helper
 
 These go to the end of `command` (the end of the `docker run` line, or Post Arguments on Unraid). A folder or file you name must also be under `volumes`, as the helper sees nothing else. `docker compose run --rm hymnarr-helper serve -h` lists them all, such as `-dry` to download nothing, and `-sources` and `-archive` to take over the lists of spotdl and yt-dlp. How many songs and how often is set in the plugin.
 
@@ -136,10 +160,10 @@ These go to the end of `command` (the end of the `docker run` line, or Post Argu
 
 ## Development
 
-`go test ./...` needs nothing else. The plugin is in the root folder, the helper in `cmd/helper` and `helper`.
+`go test ./...` needs nothing else. The plugin is in the root folder, the helper in `cmd/helper` and `helper`, and the work both can do in `internal/work`. The programs the plugin carries come from [hymnarr-programs](https://github.com/Y4JS0N/hymnarr-programs).
 
 - **Helper:** `docker build -f helper/Dockerfile -t hymnarr-helper .`, then `helper/check.sh hymnarr-helper` starts it once without internet and tries the page in both languages. `helper/sites.sh hymnarr-helper` reads a link from each real site; GitHub does that each week.
-- **Plugin:** `CGO_ENABLED=0 go build -o plugin .`, put it with `holyarrs-plugin.json` and `icon.svg` into `<config>/plugins/_dev/hymnarr/`, and turn on developer mode on the Plugins page, install it there and choose `/desk`.
+- **Plugin:** `CGO_ENABLED=0 go build -o plugin .`, put it with `holyarrs-plugin.json` and `icon.svg` into `<config>/plugins/_dev/hymnarr/`, and turn on developer mode on the Plugins page, install it there and choose your music folder.
 - **Images:** GitHub builds `:edge` from main, and `:latest` from the newest version tag.
 
 [EDGE-CASES.md](EDGE-CASES.md) lists the odd situations it handles.
@@ -148,7 +172,7 @@ Written with Claude.
 
 ## Websites it uses
 
-The plugin calls none. The helper calls Spotify, YouTube and YouTube Music, LRCLIB for lyrics, Deezer for genres and MusicBrainz to recognise songs, and SoundCloud or Bandcamp when a link is from there. Covers come from the site the song is from.
+Hymnarr calls Spotify, YouTube and YouTube Music, LRCLIB for lyrics, Deezer for genres and MusicBrainz to recognise songs, and SoundCloud or Bandcamp when a link is from there. Covers come from the site the song is from.
 
 ## Use it lawfully
 
@@ -156,4 +180,4 @@ Hymnarr is for private use, and only for music you are allowed to copy. What is 
 
 ## Licence
 
-Copyright © 2026 Y4JS0N. [AGPL-3.0-only](LICENSE). The helper's image also holds other programs with [licences of their own](helper/NOTICE.md).
+Copyright © 2026 Y4JS0N. [AGPL-3.0-only](LICENSE). The plugin and the helper's image also hold other programs with licences of their own: see [SOURCES.md](SOURCES.md) and [helper/NOTICE.md](helper/NOTICE.md).

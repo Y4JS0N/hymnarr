@@ -117,13 +117,14 @@ function expire() {
 // the helper then refuses, the row comes back and the message names it.
 const FORESEEN = {
   skip: { state: 'gone', offer: null }, bring: { state: '', error: '', asked: true }, retry: { state: '', error: '', asked: true },
-  pick: { state: '', error: '', offer: null, asked: true }, refuse: { state: '', error: '', offer: null }, right: { doubt: false },
+  pick: { state: '', error: '', offer: null, asked: true }, refuse: { state: '', error: '', offer: null }, right: { doubt: false }, same: { file: '' }, other: { file: '' },
 };
 function foreseen() {
   const pressed = new Map([...waiting.values()].filter((w) => w.at).map((w) => [w.song, w.do]));
   const turned = (x) => pressed.has(x.id) ? { ...x, ...FORESEEN[pressed.get(x.id)] } : x;
   return {
     songs: (status.songs || []).map(turned), filed: (status.filed || []).map(turned),
+    strange: (status.strange || []).map(turned).filter((x) => x.file),
     lists: (status.lists || []).filter((l) => pressed.get(l.link) !== 'drop'),
   };
 }
@@ -151,13 +152,14 @@ function ago(iso) {
 const length = (s) => s ? `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}` : '';
 const size = (bytes) => bytes ? `${(bytes / 1e6).toLocaleString(LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB` : '';
 const name = (x) => x.title ? [(x.artists || []).join(', '), x.title].filter(Boolean).join(' – ') : x.upload || W.unnamed;
-const GUIDE = 'https://github.com/Y4JS0N/hymnarr#set-up';
+const GUIDE = 'https://github.com/Y4JS0N/hymnarr#with-the-helper';
 const watch = (id) => `https://www.youtube.com/watch?v=${id}`;
 
 const alive = () => status && now() - new Date(status.alive) < (status.running ? HELPER_BUSY : HELPER_QUIET);
 
 function doing(d) {
   if (d === 'scan') return W.scan;
+  if (d === 'unpack') return W.unpack;
   if (d?.startsWith('read ')) return W.reading(d.slice(5));
   if (d?.startsWith('look for ')) return W.seeking(d.slice(9));
   if (d?.startsWith('get ')) return W.getting(d.slice(4));
@@ -170,17 +172,19 @@ function head() {
   if (trouble === 'no folder') [text, alarm] = ['', W.noFolder];
   else if (trouble === 'silent') [text, alarm] = ['', W.silent];
   else if (trouble === 'unsaved') [text, alarm] = ['', W.unsaved];
-  else if (trouble) [text, alarm] = ['', W.unreadable];
+  else if (trouble === 'unreadable') [text, alarm] = ['', W.unreadable];
+  else if (trouble === 'begins') text = W.unpack;
+  else if (trouble) [text, alarm] = ['', W.errors[trouble] || W.begins(trouble)];
   else if (s && !s.version) text = W.notYetSetUp;
-  else if (s && !alive()) [text, alarm] = ['', W.noHelper];
+  else if (s && !alive()) [text, alarm] = ['', s.inside ? W.noWork : W.noHelper];
   else if (s) {
     text = s.running ? doing(s.doing) : s.last ? W.idle(ago(s.last), ago(s.next)) : W.never;
-    if (s.error) alarm = W.errors[s.error] || W.trouble(s.error);
-    else if (s.refused) alarm = W.refused;
+    if (s.error) alarm = W.errors[s.error] || W.errors[s.error.replace(/^\/.*?: /, '')] || W.trouble(s.error); // some name a folder first
+    else if (s.refused) alarm = s.inside ? W.refused : `${W.refused} ${W.refusedHelper}`;
     else if ((s.talk || 0) < s.ours) alarm = W.oldHelper;
     else if (s.talk > s.ours) alarm = W.oldPlugin;
     else if (s.skipped?.length) alarm = W.skipped(s.skipped.slice(0, 3).join('; ') + (s.skipped.length > 3 ? '; …' : ''));
-    else if (!s.spotify) alarm = W.noSpotify;
+    else if (!s.spotify) alarm = s.inside ? W.noSpotify : W.noSpotifyHelper;
     if (s.proxy && !s.running) text += ` ${W.proxy}`;
   }
   // Set only what changed, or a screen reader says it again each time.
@@ -188,6 +192,24 @@ function head() {
   if ($('alarm').textContent !== alarm) $('alarm').textContent = alarm;
   $('alarm').hidden = !alarm;
   $('sync').disabled = Boolean(trouble) || !alive() || s.running || busy('sync');
+}
+
+// move offers to do the work here instead of in the helper.
+let moving = false;
+function move() {
+  const s = status, how = trouble ? '' : s?.move;
+  const box = $('move'), key = `${how} ${moving} ${busy('move')} ${s?.spotify && !s.key}`;
+  box.hidden = !how;
+  if (!how || box.dataset.drawn === key) return;
+  box.dataset.drawn = key;
+  const said = { offer: W.moveOffer, old: W.moveOld, proxy: W.moveProxy, now: W.moveNow, done: W.moveDone }[how];
+  const ask = (next) => () => { moving = next; move(); };
+  box.replaceChildren(el('p', {}, said), ...(how !== 'offer' ? [] : moving
+    ? [el('p', { className: 'hint' }, W.moveHint), s.spotify && !s.key ? el('p', { className: 'sub bad-text' }, W.moveKey) : null,
+      el('div', { className: 'acts' },
+        el('button', { type: 'button', disabled: busy('move'), onclick: () => send({ do: 'move' }, { song: 'move', done: W.moveNow }) }, W.move),
+        el('button', { type: 'button', className: 'quiet', onclick: ask(false) }, W.cancel))]
+    : [el('button', { type: 'button', className: 'quiet', onclick: ask(true) }, W.moveMore)]).filter(Boolean));
 }
 
 // Rows.
@@ -238,6 +260,17 @@ function offerRow(x) {
       act(W.other, x.id, { do: 'refuse', song: x.id }, name(x)),
       act(W.skip, x.id, { do: 'skip', song: x.id }, name(x)),
       copyButton(watch(o.id))));
+}
+
+function strangeRow(x) {
+  return el('li', {},
+    el('div', { className: 'what' },
+      el('dl', { className: 'pair' },
+        el('dt', {}, W.wanted), el('dd', { className: 'name' }, `${name(x)} ${length(x.seconds)}`),
+        el('dt', {}, W.file), el('dd', {}, x.file))),
+    el('div', { className: 'acts' },
+      act(W.same, x.id, { do: 'same', song: x.id }, name(x), false),
+      act(W.another, x.id, { do: 'other', song: x.id }, name(x))));
 }
 
 function nameForm(x) {
@@ -337,13 +370,14 @@ function group(title, hint, rows, row) {
 const none = (text) => [el('p', { className: 'empty' }, text)];
 
 function views() {
-  const { songs, filed, lists } = foreseen();
+  const { songs, filed, lists, strange } = foreseen();
   // A song a person has just decided on waits for its download, not for them.
   const offers = songs.filter((x) => x.state === 'nomatch' && x.offer), doubts = filed.filter((x) => x.doubt);
   const missing = songs.filter((x) => x.state !== 'gone');
   return {
-    decide: { count: offers.length + doubts.length, rows: () => {
-      const all = [...group(W.offers, W.offersHint, offers, offerRow), ...group(W.doubts, W.doubtsHint, doubts, filedRow)];
+    decide: { count: offers.length + doubts.length + strange.length, rows: () => {
+      const all = [...group(W.offers, W.offersHint, offers, offerRow), ...group(W.doubts, W.doubtsHint, doubts, filedRow),
+        ...group(W.strange, W.strangeHint, strange, strangeRow)];
       return all.length ? all : none(W.noDecide);
     } },
     lists: { count: lists.length, rows: () => {
@@ -379,13 +413,15 @@ function views() {
 // alone unless the person caused the change.
 function draw(asked = false) {
   head();
-  const ready = Boolean(status?.version) && !trouble;
+  move();
+  const ready = Boolean(status?.version) && !trouble && !status.moved;
   $('add').hidden = $('tabs').hidden = !ready;
   if (!ready) {
     $('tabs').replaceChildren();
     $('view').removeAttribute('role');
     $('view').removeAttribute('aria-labelledby');
     if (!status || trouble) $('view').replaceChildren();
+    else if (status.moved) $('view').replaceChildren();
     else if (!$('view').querySelector('.guide')) { // drawn once, so a selection in it stays
       $('view').replaceChildren(el('p', { className: 'setup' }, W.setUp), el('p', { className: 'guide' }, GUIDE), copyButton(GUIDE));
     }

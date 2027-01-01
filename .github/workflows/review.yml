@@ -38,6 +38,7 @@ jobs:
             Read it with `gh pr view` and `gh pr diff`, then read the code around the changes.
 
             Hymnarr is a HolyArrs plugin in Go with a helper container (Go, yt-dlp, ffmpeg).
+            It can also do that work itself, with programs from the module hymnarr-programs.
             It looks after people's music folders, so look above all for:
             - songs matched to the wrong recording, or right ones no longer matched
             - music or playlist files that could be lost, overwritten or moved wrongly

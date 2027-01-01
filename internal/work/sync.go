@@ -1,4 +1,4 @@
-package main
+package work
 
 import (
 	"context"
@@ -19,6 +19,7 @@ import (
 	"github.com/Y4JS0N/hymnarr/internal/library"
 	"github.com/Y4JS0N/hymnarr/internal/match"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/scripts"
 	"github.com/Y4JS0N/hymnarr/internal/shelf"
 	"github.com/Y4JS0N/hymnarr/internal/spotify"
 	"github.com/Y4JS0N/hymnarr/internal/upload"
@@ -121,7 +122,7 @@ func alone(state string) (*os.File, error) {
 
 // scan reads what is in the library now.
 func (o *options) scan(ctx context.Context, s *playlist.Syncer, known upload.Artists) error {
-	scanner := library.Scanner{Reader: "/usr/local/lib/scan.py", New: o.fresh, Say: say}
+	scanner := library.Scanner{Reader: filepath.Join(scripts.Dir, "scan.py"), New: o.fresh, Say: say}
 	lib, err := scanner.Library(ctx, o.music, filepath.Join(o.state, "library.json"))
 	if err != nil {
 		return err

@@ -106,6 +106,9 @@ func place(from, to string) error {
 	if err = f.Close(); err == nil {
 		err = os.Rename(from, to)
 	}
+	if errors.Is(err, syscall.EXDEV) { // what older systems say to a plugin that moves a file to another folder
+		err = library.Duplicate(from, to)
+	}
 	if err != nil {
 		os.Remove(to) // the empty file made above
 		return err

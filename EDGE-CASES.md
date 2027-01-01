@@ -48,6 +48,14 @@ Odd situations Hymnarr has met and now handles. Nearly all have an automatic tes
 - Many songs removed at once do not block the page
 - "Try again" on a removed song does not cause a full sync at every start
 
+## Plugin and helper
+
+- The plugin and a helper never work at the same time, also when one of them ends in the middle of a move or a helper is started later
+- After a move, removed songs stay away and finished downloads in the inbox are filed, not loaded again
+- Another music folder than the helper's is refused
+- With a proxy entered, the plugin downloads nothing rather than go out without it
+- A file that an older version took for the wrong song: you are asked, and only once
+
 ## Your files and the disk
 
 - The disk is missing, empty or lost during a scan: Hymnarr stops and does not download everything again
@@ -92,5 +100,6 @@ Odd situations Hymnarr has met and now handles. Nearly all have an automatic tes
 
 ## Not solved
 
+- Is the music folder on a network share? After a restart of the server HolyArrs can take it for another folder and turn the plugin off. Choose the folder again on the Plugins page; nothing is lost.
 - Bandcamp turns away most downloads at the moment ([README](README.md#good-to-know)).
 - The steps for Unraid have not been tried on a real one yet ([#12](https://github.com/Y4JS0N/hymnarr/issues/12)).

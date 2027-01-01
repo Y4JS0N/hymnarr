@@ -50,6 +50,7 @@ const status = {
   songs: [song('a', '', { error: closed }), song('b', 'failed', { error: 'download: offline', next: now }), song('c', 'gone'),
     song('d', 'nomatch', { offer: { id: 'x', title: 'Near', artists: ['Else'], seconds: 201 } })],
   filed: [song('e', 'here', { filed: now }), song('f', 'here', { filed: now, doubt: 'a guess', upload: 'Up', uploader: 'Someone' })],
+  strange: [song('g', 'here', { file: 'Band/Singles/Live.opus' })],
   twins: [{ title: 'Two', artists: ['Band'], files: [{ path: 'a/b.mp3', seconds: 1, size: 5e6 }, { path: 'a/c.mp3', seconds: 1, size: 5e6 }] }],
 };
 
@@ -81,6 +82,10 @@ for (const language of ['en', 'de']) {
     check(ids.view.textContent, `${language}: the tab ${tab} is empty`);
     fine(tab);
   }
+  ids.tabs.all.find((e) => (e.attributes.id || e.id) === 'tab-decide').heard.click();
+  check(ids.view.textContent.includes('Live.opus'), `${language}: a strange file is not named`);
+  press(W.another);
+  check(!ids.view.textContent.includes('Live.opus'), `${language}: it still asks about a strange file`);
   ids.tabs.all.find((e) => (e.attributes.id || e.id) === 'tab-missing').heard.click();
   check(fine('missing').includes(W.errors[closed]), `${language}: it does not say why a song waits`);
   check(fine('missing').includes('offline'), `${language}: a failed song does not say why`);
@@ -106,6 +111,22 @@ for (const language of ['en', 'de']) {
   page.show(took);
   check(next && ids.view.querySelector('.edit') === next, `${language}: another form closes while someone types`);
   ids.view.all.find((e) => e.tag === 'button' && e.textContent === W.cancel).heard.click();
+  const empty = Object.keys(W.errors).find((e) => e.includes('-new-library'));
+  page.show({ ...status, error: `/data/music: ${empty}` });
+  check(ids.alarm.textContent === W.errors[empty], `${language}: an empty library is not explained`);
+  // Moving the work from the helper into the plugin.
+  for (const inside of [false, true]) { page.show({ ...status, inside, spotify: false }); fine(`inside ${inside}`); page.show({ ...status, inside, refused: true }); fine('refused'); }
+  for (const how of ['offer', 'old', 'proxy', 'now', 'done']) {
+    page.show({ ...status, move: how });
+    check(!ids.move.hidden && ids.move.textContent && !/undefined/.test(ids.move.textContent), `${language}: nothing about the move "${how}"`);
+  }
+  page.show({ ...status, move: 'offer' });
+  ids.move.all.find((e) => e.textContent === W.moveMore).heard.click();
+  check(ids.move.textContent.includes(W.moveKey), `${language}: the missing Spotify key is not named`);
+  ids.move.all.find((e) => e.textContent === W.move).heard.click();
+  check(ids.move.all.find((e) => e.textContent === W.move).disabled, `${language}: the move can be asked for twice`);
+  page.show({ ...status, move: '' });
+  check(ids.move.hidden, `${language}: the offer stays`);
   for (const t of ['no folder', 'silent', 'unsaved', 'other']) { page.trouble(t); check(ids.alarm.textContent, `${language}: nothing about "${t}"`); fine(t); }
 }
 if (bad) Deno.exit(1);

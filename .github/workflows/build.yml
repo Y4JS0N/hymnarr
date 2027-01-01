@@ -42,7 +42,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: "1.27", cache: false }
       - run: test -z "$(gofmt -l .)" && go vet ./... && go test -race ./...
-      - run: CGO_ENABLED=0 go build -o /dev/null .
+      - name: Build the plugin for every processor
+        run: for arch in amd64 arm64 arm; do CGO_ENABLED=0 GOARCH=$arch GOARM=7 go build -trimpath -mod=readonly -o /dev/null . || exit 1; done
+      - name: Start the programs for 32-bit ARM
+        run: |
+          docker run --privileged --rm tonistiigi/binfmt:qemu-v10.0.4 --install arm
+          CGO_ENABLED=0 GOARCH=arm GOARM=7 go test -c -o programs.test .
+          docker run --rm --platform linux/arm/v7 -v "$PWD/programs.test:/programs.test:ro" alpine:3.24 /programs.test -test.v -test.run TestPrograms
   image:
     needs: test
     strategy:
@@ -60,6 +66,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: "${{ needs.test.outputs.ref }}", persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27", cache: false }
+      - name: Start the programs the plugin carries
+        run: go test -count=1 -run TestPrograms .
       - run: docker build --pull -f helper/Dockerfile -t "$IMAGE" .
       - run: helper/check.sh "$IMAGE"
       - id: push

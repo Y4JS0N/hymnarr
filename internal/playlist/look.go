@@ -121,6 +121,7 @@ func (s *Syncer) removed(id string, want *match.Song) bool {
 // look checks what the library says about a song, without downloading.
 func (s *Syncer) look(x *Song) {
 	if x.State == Here && s.Library.Has(x.Path) {
+		s.compare(x)
 		return
 	}
 	want := x.names()
@@ -163,6 +164,35 @@ func (s *Syncer) look(x *Song) {
 	case x.State == Got: // it shared the download of another song, and that is settled
 		x.State, x.Path = "", ""
 	}
+}
+
+// compare looks once more at a song and its file when the rules have changed
+// since they were put together. A person decides what becomes of a pair that no
+// longer fits, as a wrong guess would download songs that are there.
+func (s *Syncer) compare(x *Song) {
+	if x.Rules == match.Rules {
+		return
+	}
+	x.Rules, x.Strange = match.Rules, !s.fits(x)
+}
+
+func (s *Syncer) fits(x *Song) bool {
+	want := x.names()
+	if want == nil || !x.Filed.IsZero() || x.Named || x.Agreed == x.Path || s.Library.Fits(x.Path, *want) {
+		return true
+	}
+	if path, ok := s.Library.Upload(x.ID); ok && path == x.Path {
+		return true
+	}
+	if path, ok := s.byRecording(s.Library, x, want); ok && path == x.Path {
+		return true
+	}
+	// It may share the file of the same song under another id.
+	if twin := s.twin(x.ID, want); twin != nil && twin.State == Here && twin.Path == x.Path && (twin.Agreed == x.Path || !twin.Filed.IsZero() || s.Library.Fits(x.Path, *twin.names())) {
+		return true
+	}
+	path, ok := s.onAlbum(x)
+	return ok && path == x.Path
 }
 
 // follow finds the files of dropped playlists that were moved or replaced since,
@@ -396,6 +426,7 @@ func (s *Syncer) here(x *Song, path string) {
 	}
 	x.State, x.Path, x.Error, x.Offer, x.Next = Here, path, "", nil, time.Time{}
 	x.Want, x.Soon, x.Pick = false, false, ""
+	x.Rules, x.Strange = match.Rules, false
 	s.fetched(x)
 }
 

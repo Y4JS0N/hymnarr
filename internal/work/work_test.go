@@ -1,4 +1,4 @@
-package main
+package work
 
 import (
 	"context"
@@ -99,7 +99,7 @@ func TestReadSpotify(t *testing.T) {
 	cancel() // so nothing goes out
 	const link = "https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B"
 	// The complaint about the key can only come from the reader for Spotify.
-	if err := command(ctx, []string{"read", link}); err == nil || !strings.Contains(err.Error(), "Spotify client ID") {
+	if err := Command(ctx, []string{"read", link}); err == nil || !strings.Contains(err.Error(), "Spotify client ID") {
 		t.Fatal(err)
 	}
 }

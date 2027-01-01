@@ -56,6 +56,12 @@ type Song struct {
 	Artist string `json:"artist,omitempty"`
 	// Known is what MusicBrainz said about it, to find its file again after a move.
 	Known *Known `json:"known,omitempty"`
+	// Rules are the match.Rules by which Path was last found to be this song.
+	Rules int `json:"rules,omitempty"`
+	// Strange is set when newer rules no longer take Path for this song, until a
+	// person says what is right. Agreed is the file they said is right.
+	Strange bool   `json:"strange,omitempty"`
+	Agreed  string `json:"agreed,omitempty"`
 	// Beside are the other known songs of its album, for Remote.Get.
 	Beside []spotify.Track `json:"-"`
 }

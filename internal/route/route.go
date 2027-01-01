@@ -92,7 +92,8 @@ func Redact(s string) string {
 
 // Env is the environment for other programs. The proxy goes in here and not on
 // the command line, which everyone on the machine can read. Programs that stay
-// offline get none, and no program gets the Spotify key.
+// offline get none, and no program gets the Spotify key or what HolyArrs gave the
+// plugin, such as its token.
 func Env(online bool) []string {
 	u := proxy.Load()
 	var env []string
@@ -100,7 +101,7 @@ func Env(online bool) []string {
 		name, value, _ := strings.Cut(kv, "=")
 		name = strings.ToLower(name)
 		switch isProxy := strings.HasSuffix(name, "_proxy"); {
-		case strings.HasPrefix(name, "spotify_"), isProxy && (u != nil || !online):
+		case strings.HasPrefix(name, "spotify_"), strings.HasPrefix(name, "holyarrs_"), isProxy && (u != nil || !online):
 			continue
 		case isProxy && strings.HasPrefix(strings.ToLower(value), "socks5://"): // see Check
 			kv = kv[:len(name)+1] + "socks5h://" + value[len("socks5://"):]

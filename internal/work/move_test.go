@@ -1,0 +1,149 @@
+package work
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/Y4JS0N/hymnarr/internal/desk"
+	"github.com/Y4JS0N/hymnarr/internal/library"
+	"github.com/Y4JS0N/hymnarr/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/route"
+)
+
+func put(t *testing.T, path, text string) {
+	t.Helper()
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func begins(t *testing.T, h Home, want bool, wrong error) {
+	t.Helper()
+	if got, err := h.Begin(); got != want || !errors.Is(err, wrong) {
+		t.Fatalf("begins: %v, %v; want %v, %v", got, err, want, wrong)
+	}
+}
+
+// From the press of the button until the plugin works, the two never both work.
+func TestTheWorkMovesIntoThePlugin(t *testing.T) {
+	defer route.Use("")
+	music := t.TempDir()
+	h := Home{Data: t.TempDir(), Music: t.TempDir(), Shared: t.TempDir()}
+	put(t, filepath.Join(music, "Band/Singles/One.opus"), "x")
+	v := &server{desk: h.Shared, options: options{state: t.TempDir(), inbox: t.TempDir(), music: music, out: filepath.Join(music, "_playlists"), up: "..", filing: true, noBrainz: true}}
+	v.status.Answers = map[string]string{}
+	v.Syncer = &playlist.Syncer{State: &playlist.State{Fetched: map[string]bool{"x": true}}}
+	v.Save = func() error { return library.Save(filepath.Join(v.state, "sync.json"), v.State) }
+	if err := library.Save(filepath.Join(v.state, "library.json"), []library.File{{Path: "Band/Singles/One.opus", Title: "One"}}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(v.state, "removed.json"), "[]")
+	put(t, filepath.Join(v.inbox, "Band - Two.opus"), "two")
+	put(t, filepath.Join(v.inbox, ".got-2.json"), "{}")
+	put(t, filepath.Join(v.inbox, "already here/Three.opus"), "three")
+	v.publish()
+	begins(t, h, false, nil) // a helper works, and nobody asked
+
+	if err := desk.Leave(h.Shared, "aaaaaaaa", playlist.Ask{Do: desk.Move}); err != nil {
+		t.Fatal(err)
+	}
+	if v.notes(context.Background()); !v.leaves || !v.again {
+		t.Fatal("the note was not understood")
+	}
+	begins(t, h, false, nil)
+	if err := v.handOver(); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := v.gone(); !gone || err != nil {
+		t.Fatalf("the helper would work again: %v", err)
+	}
+	if err := os.Remove(filepath.Join(v.state, movedNote)); err != nil { // as if it ended just before
+		t.Fatal(err)
+	}
+	if gone, _ := v.gone(); !gone {
+		t.Fatal("the helper would work again after a crash")
+	}
+
+	begins(t, h, false, ErrOtherMusic)
+	begins(t, h, false, ErrOtherMusic)
+	h.Music = music
+	begins(t, h, true, nil)
+	begins(t, h, true, nil)
+	for path, want := range map[string]bool{"state/sync.json": true, "state/library.json": true, "state/removed.json": true, "state/" + movedNote: false,
+		"inbox/Band - Two.opus": true, "inbox/.got-2.json": true, "inbox/already here": false, "arriving": false} {
+		if got, _ := exists(filepath.Join(h.Data, path)); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+	if st, err := playlist.Load(filepath.Join(h.state(), "sync.json")); err != nil || !st.Fetched["x"] {
+		t.Errorf("what was fetched is forgotten: %v", err)
+	}
+	got := h.options()
+	for _, want := range []string{filepath.Join(music, "_playlists"), "..", "-removed", "-no-musicbrainz"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%q is not in %q", want, got)
+		}
+	}
+	// Back to the helper, and here again: what the helper knows by then counts.
+	put(t, filepath.Join(h.state(), "sync.json"), `{"fetched":{"old":true}}`)
+	if err := errors.Join(os.Remove(filepath.Join(h.Shared, insideNote)), os.Remove(filepath.Join(v.state, movedNote))); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	v.status.Moved = false
+	v.publish()
+	begins(t, h, false, nil)
+	if err := v.handOver(); err != nil {
+		t.Fatal(err)
+	}
+	begins(t, h, true, nil)
+	if st, err := playlist.Load(filepath.Join(h.state(), "sync.json")); err != nil || !st.Fetched["x"] || st.Fetched["old"] {
+		t.Errorf("the second move: %v", err)
+	}
+	// The helper's own state is still there, but it is told not to use it.
+	if err := desk.SaveSettings(h.Shared, desk.Settings{Hours: 24}); err != nil {
+		t.Fatal(err)
+	}
+	if v.settings(); v.bad != errInside {
+		t.Errorf("the helper: %v", v.bad)
+	}
+}
+
+func TestANewPluginBeginsAtOnce(t *testing.T) {
+	h := Home{Data: t.TempDir(), Music: t.TempDir()}
+	begins(t, h, true, nil)
+	h.Shared = t.TempDir() // chosen, but there was never a helper
+	begins(t, h, true, nil)
+	if got := h.options(); !slices.Contains(got, filepath.Clean(h.Music)) || slices.Contains(got, "-removed") || slices.Contains(got, "-new-library") {
+		t.Errorf("%q", got)
+	}
+}
+
+// HolyArrs passes no downloads on to the owner's proxy, and going out without
+// it would show the address it hides.
+func TestNoWorkInsideWithAProxy(t *testing.T) {
+	defer route.Use("")
+	v, runs := started(t)
+	v.inside = true
+	if err := desk.SaveSettings(v.desk, desk.Settings{Proxy: "http://vpn:8888", Hours: 24}); err != nil {
+		t.Fatal(err)
+	}
+	if v.run(context.Background()); v.bad != errInsideProxy || *runs != 0 {
+		t.Errorf("%v, %d lists read", v.bad, *runs)
+	}
+}
+
+func TestAHelperThatCannotMove(t *testing.T) {
+	v := &server{desk: t.TempDir()}
+	v.status.Answers = map[string]string{}
+	v.Syncer = &playlist.Syncer{State: &playlist.State{}}
+	if err := desk.Leave(v.desk, "aaaaaaaa", playlist.Ask{Do: desk.Move}); err != nil {
+		t.Fatal(err)
+	}
+	if v.notes(context.Background()); v.leaves || v.status.Answers["aaaaaaaa"] == "" {
+		t.Errorf("it leaves: %v, %q", v.leaves, v.status.Answers)
+	}
+}

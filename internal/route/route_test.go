@@ -91,3 +91,15 @@ func TestRedact(t *testing.T) {
 		}
 	}
 }
+
+// What HolyArrs gives the plugin is not for the programs it starts.
+func TestProgramsGetNoToken(t *testing.T) {
+	t.Setenv("HOLYARRS_PLUGIN_TOKEN", "word")
+	t.Setenv("HOLYARRS_PLUGIN_SETTING_PROXY", "http://me:word@vpn:1")
+	t.Setenv("SPOTIFY_CLIENT_SECRET", "word")
+	for _, online := range []bool{true, false} {
+		if env := strings.Join(Env(online), "\n"); strings.Contains(env, "word") {
+			t.Errorf("online %v: %s", online, env)
+		}
+	}
+}

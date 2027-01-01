@@ -237,6 +237,17 @@ func (l *Library) Find(s match.Song) (string, bool) {
 	return l.Files[i].Path, true
 }
 
+// Fits says whether the file at path is surely this song.
+func (l *Library) Fits(path string, s match.Song) bool {
+	for i, f := range slices.Backward(l.Files) {
+		if f.Path == path {
+			at, _ := match.Best(s, l.prepared[i:i+1])
+			return at == 0
+		}
+	}
+	return false
+}
+
 var sound = []string{".opus", ".ogg", ".mp3", ".m4a", ".flac", ".aac", ".wma", ".wav", ".aiff", ".alac"}
 
 // ErrShrunk means most songs are gone, as when a network share is not mounted.
@@ -244,7 +255,7 @@ var sound = []string{".opus", ".ogg", ".mp3", ".m4a", ".flac", ".aac", ".wma", "
 var ErrShrunk = errors.New("most of the library is missing, so its disk is probably not there")
 
 // ErrEmpty is the same on the very first scan, when nothing is known to be missing.
-var ErrEmpty = errors.New("the library holds no songs, so its disk is probably not there; if it really is a new library, start with -new-library")
+var ErrEmpty = errors.New("the library holds no songs, so its disk is probably not there; if it really is a new library, say so with -new-library or in the settings of the plugin")
 
 // ErrUnread means the disk went away while the tags were read. Songs without
 // names would be downloaded again.
@@ -252,7 +263,7 @@ var ErrUnread = errors.New("many songs could not be read, so their disk is proba
 
 // ErrClosed means too much is locked to know which songs are owned or were
 // thrown out.
-var ErrClosed = errors.New("too many songs or folders cannot be read; give the user of the helper the right to")
+var ErrClosed = errors.New("too many songs or folders cannot be read; give the user Hymnarr runs as the right to")
 
 // Scanner reads folders of songs.
 type Scanner struct {
@@ -723,7 +734,7 @@ func read(ctx context.Context, root, reader string, files []File, fresh []int) (
 		in.Write(append(line, '\n'))
 	}
 	cmd := child.Command(ctx, false, "python3", reader)
-	cmd.Stdin = strings.NewReader(in.String())
+	cmd.Stdin, cmd.Stderr = strings.NewReader(in.String()), io.Discard // a plugin may not write to /dev/null
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -808,4 +819,19 @@ func Settle(f *os.File, mode fs.FileMode) error {
 		err = nil
 	}
 	return errors.Join(err, f.Close())
+}
+
+// Duplicate copies a file.
+func Duplicate(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(to)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close())
 }

@@ -1,3 +1,4 @@
 build/
 *.local.*
 /plugin
+/programs.test

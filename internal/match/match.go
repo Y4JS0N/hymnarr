@@ -75,6 +75,10 @@ var accents = func() map[rune]string {
 	return m
 }()
 
+// Rules goes up when songs are told apart better than before, so that what older
+// rules took for the same song is compared again.
+const Rules = 1
+
 // Accept is the lowest score that may be used without asking anyone.
 const Accept = 0.8
 

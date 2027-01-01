@@ -1,0 +1,4 @@
+github.com/Y4JS0N/hymnarr-programs v0.1.0 h1:mNj2JfTMiom5rSQFeVjm5D4yDpBHy6H1M3YtpjKzFhE=
+github.com/Y4JS0N/hymnarr-programs v0.1.0/go.mod h1:I38dPDyan3M0YQq0JjlEFimmyvZ4DBpK/pi+I0P5KfE=
+golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
+golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=

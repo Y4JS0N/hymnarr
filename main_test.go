@@ -17,10 +17,11 @@ import (
 
 	"github.com/Y4JS0N/hymnarr/internal/desk"
 	"github.com/Y4JS0N/hymnarr/internal/playlist"
+	"github.com/Y4JS0N/hymnarr/internal/work"
 )
 
 func TestFiles(t *testing.T) {
-	p := &plugin{desk: t.TempDir()}
+	p := &plugin{home: work.Home{Shared: t.TempDir()}}
 	for _, f := range []string{"index.html", "app.js", "style.css"} {
 		if code, b := p.file(f); code != 200 || len(b) == 0 {
 			t.Errorf("%s: %d", f, code)
@@ -34,9 +35,9 @@ func TestFiles(t *testing.T) {
 }
 
 func TestStatus(t *testing.T) {
-	p := &plugin{desk: t.TempDir()}
+	p := &plugin{home: work.Home{Shared: t.TempDir()}}
 	s := desk.Status{Version: "7", Doing: "</script>"}
-	if err := desk.Publish(p.desk, &s); err != nil {
+	if err := desk.Publish(p.home.Shared, &s); err != nil {
 		t.Fatal(err)
 	}
 	if _, b := p.file("status/7.1.js"); !strings.HasPrefix(string(b), "page.same(") {
@@ -53,7 +54,7 @@ func TestStatus(t *testing.T) {
 // The helper must not go on without a proxy it was never told of, unnoticed.
 func TestUnsavedSettings(t *testing.T) {
 	folder := filepath.Join(t.TempDir(), "desk")
-	p := &plugin{desk: folder, settings: desk.Settings{Proxy: "http://vpn:8888"}}
+	p := &plugin{home: work.Home{Shared: folder}, settings: desk.Settings{Proxy: "http://vpn:8888"}}
 	if _, b := p.file("status/0.1.js"); string(b) != `page.trouble("unsaved");` {
 		t.Errorf("got %s", b)
 	}
@@ -69,7 +70,7 @@ func TestUnsavedSettings(t *testing.T) {
 }
 
 func TestNote(t *testing.T) {
-	p := &plugin{desk: t.TempDir()}
+	p := &plugin{home: work.Home{Shared: t.TempDir()}}
 	send := func(text string) string {
 		_, b := p.file("note/" + base64.RawURLEncoding.EncodeToString([]byte(text)) + ".js")
 		return string(b)
@@ -83,7 +84,7 @@ func TestNote(t *testing.T) {
 		}
 	}
 	n := 0
-	if err := desk.Take(p.desk, func(id string, a playlist.Ask, err error) {
+	if err := desk.Take(p.home.Shared, func(id string, a playlist.Ask, err error) {
 		n++
 		if id != "abcdefgh" || a.Name != "Über" || err != nil {
 			t.Errorf("%s %+v %v", id, a, err)
