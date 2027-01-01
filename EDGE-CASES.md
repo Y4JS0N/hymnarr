@@ -60,7 +60,7 @@ Odd situations Hymnarr has met and now handles. Nearly all have an automatic tes
 - Disks without hard links or without permissions
 - Damaged files, files that ffprobe warns about, odd file names and very long titles
 - Only playlist files Hymnarr wrote itself are written over, unless you ask for more with `-take-over`
-- The file of a playlist you stopped syncing follows songs that were moved or replaced
+- The file of a playlist you stop syncing follows songs that were moved or replaced, and never lands in the file of another playlist with the same name
 
 ## Links and sites
 

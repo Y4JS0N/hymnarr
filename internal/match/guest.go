@@ -26,16 +26,20 @@ var (
 type visitors struct {
 	names, words []string
 	with         bool // "with" may also be followed by something else, as in "(With Intro)"
+	sure         bool // but not if the name is one of the song's artists
 }
 
 func guestsIn(title string) (v visitors) {
 	for _, m := range invited.FindAllStringSubmatch(title, -1) {
 		who := strings.TrimSpace(pink.ReplaceAllString(dash.Split(m[1]+" ", 2)[0], "${1}i$2"))
-		who = onVideo.ReplaceAllString(who, "$1") // "ft. SZA Official Video"
+		with := strings.Contains(strings.ToLower(strings.TrimSuffix(m[0], m[1])), "with")
+		if !with {
+			who = onVideo.ReplaceAllString(who, "$1") // "ft. SZA Official Video"
+		}
 		if shown.MatchString(who) {
 			continue
 		}
-		v.with = strings.Contains(strings.ToLower(strings.TrimSuffix(m[0], m[1])), "with")
+		v.with = with
 		v.names = append(v.names, pieces(who)...)
 		for _, w := range strings.Fields(who) {
 			if f := Fold(w); f != "" {
@@ -89,7 +93,9 @@ func filmIn(title string) (film, year string) {
 		if i := slices.Index(ordinals, strings.ToLower(number)); i >= 0 {
 			number = strconv.Itoa(i + 1)
 		}
-		name = name[:n[0]] + " " + number
+		if name = name[:n[0]]; number != "1" && !strings.EqualFold(number, "i") { // "Dune" is "Dune: Part One"
+			name += " " + number
+		}
 	}
 	return spellOne(name).spelt, year
 }
@@ -98,7 +104,10 @@ func filmIn(title string) (film, year string) {
 // "Song (feat. A)" and "Song (feat. B)". A title without a guest says nothing,
 // since many sites leave them out.
 func (p *Prepared) otherGuests(q *Prepared) bool {
-	if len(p.guests.names) == 0 || len(q.guests.names) == 0 || p.guests.with != q.guests.with || latin(p.guests.names) != latin(q.guests.names) {
+	if len(p.guests.names) == 0 || len(q.guests.names) == 0 || latin(p.guests.names) != latin(q.guests.names) {
+		return false
+	}
+	if a, b := &p.guests, &q.guests; a.with != b.with && !(a.with && a.sure) && !(b.with && b.sure) {
 		return false
 	}
 	known := func(v *visitors, by *Prepared) bool {

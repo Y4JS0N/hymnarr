@@ -3,6 +3,7 @@ package playlist
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Y4JS0N/hymnarr/internal/brainz"
@@ -61,4 +62,36 @@ func TestADroppedPlaylistFollowsItsSongs(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("deleted", "")
+}
+
+// A name that is free again does not lead a dropped playlist to another's file.
+func TestADroppedPlaylistKeepsToItsOwnFile(t *testing.T) {
+	l := newLab(t)
+	l.Library = library.New([]library.File{file("1", "One"), file("2", "Two")})
+	list := func(link string, x *Song) *List {
+		x.State, x.Path = Here, map[string]string{"One": "1", "Two": "2"}[x.Title]
+		return &List{Source: Source{Link: link}, Title: "My List", Kind: "playlist", Songs: []*Song{x}}
+	}
+	a, b := list("a", &Song{Track: song("a", "One")}), list("b", &Song{Track: song("b", "Two")})
+	l.State.Lists = []*List{a, b}
+	dir := t.TempDir()
+	check := func(what string, want map[string]string) {
+		t.Helper()
+		if err := l.Write(dir, ".."); err != nil {
+			t.Fatal(err)
+		}
+		for name, path := range want {
+			if got, _ := os.ReadFile(filepath.Join(dir, name+".m3u")); !strings.HasSuffix(string(got), "\n../"+path+"\n") || strings.Count(string(got), "../") != 1 {
+				t.Errorf("%s: %s should hold only %s:\n%s", what, name, path, got)
+			}
+		}
+	}
+	check("both", map[string]string{"My List": "1", "My List (2)": "2"})
+	b.Off, a.Name = true, "Road"
+	l.Library = library.New([]library.File{file("1", "One"), file("2 new", "Two")})
+	b.Songs[0].Path = "2 new"
+	check("renamed", map[string]string{"Road": "1", "My List": "1", "My List (2)": "2 new"})
+	// Another list that would like the name gets a free one.
+	a.Name = "My List (2)"
+	check("wanted by another", map[string]string{"My List (2)": "2 new", "My List (2) (2)": "1"})
 }

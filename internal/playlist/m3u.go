@@ -95,7 +95,18 @@ func (s *Syncer) Write(dir, up string) error {
 		return err
 	}
 	for _, l := range s.State.Lists {
+		if l.Off && l.File != "" { // it stays the file of this list
+			taken[strings.ToLower(l.File)] = true
+		}
+	}
+	files, renamed := map[string]bool{}, false
+	var dropped []*List
+	for _, l := range s.State.Lists {
 		if l.Kind != "playlist" || len(l.Songs) == 0 {
+			continue
+		}
+		if l.Off && l.File != "" {
+			dropped = append(dropped, l)
 			continue
 		}
 		name := fetch.FileName(l.name())
@@ -105,19 +116,20 @@ func (s *Syncer) Write(dir, up string) error {
 			name = fetch.FileName(cut(l.name(), 180-len(number)) + number)
 		}
 		taken[strings.ToLower(name)] = true
-		path, text := filepath.Join(dir, name+".m3u"), l.M3U(s.Library, up)
-		old, err := os.ReadFile(path)
-		// The file of a dropped playlist stays, and so does the name. It only
-		// follows its songs, and none is made or taken over.
-		if l.Off && (err != nil || !strings.HasPrefix(string(old), header+mark)) {
+		if l.Off { // its file stays, and so does the name
 			continue
 		}
+		files[strings.ToLower(name)] = true
+		path, text := filepath.Join(dir, name+".m3u"), l.M3U(s.Library, up)
+		ours := func() { renamed, l.File = renamed || l.File != name, name }
+		old, err := os.ReadFile(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
 			first = cmp.Or(first, err)
 			continue
 		case string(old) == text:
+			ours()
 			if err := took(name); err != nil {
 				return err
 			}
@@ -136,9 +148,23 @@ func (s *Syncer) Write(dir, up string) error {
 			first = cmp.Or(first, err)
 			continue
 		}
+		ours()
 		if err := took(name); err != nil {
 			return err
 		}
+	}
+	// The file of a dropped playlist follows its songs. It is not made again, and
+	// neither a person's file nor that of another playlist is replaced.
+	for _, l := range dropped {
+		path, text := filepath.Join(dir, l.File+".m3u"), l.M3U(s.Library, up)
+		old, err := os.ReadFile(path)
+		if err != nil || files[strings.ToLower(l.File)] || string(old) == text || !strings.HasPrefix(string(old), header+mark) {
+			continue
+		}
+		first = cmp.Or(first, library.Replace(path, []byte(text)))
+	}
+	if renamed {
+		first = cmp.Or(first, s.Save())
 	}
 	if first != nil || s.State.Marked {
 		return first

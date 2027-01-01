@@ -58,6 +58,9 @@ var (
 // Channel strips what YouTube and labels add to an artist's channel name.
 func Channel(s string) string { return strings.TrimSpace(channel.ReplaceAllString(s, "")) }
 
+// opens counts the brackets that are opened and not closed.
+func opens(s string) int { return strings.Count(s, "(") - strings.Count(s, ")") }
+
 // Name works out the song from an upload's title and the name of whoever
 // uploaded it.
 func Name(title, uploader string, known Artists) Guess {
@@ -65,7 +68,7 @@ func Name(title, uploader string, known Artists) Guess {
 	title = clean(barred(title, up))
 	parts := separator.Split(title, 2)
 	// The dash in "Band (Live at the Park – London)" is a part of the note.
-	if len(parts) == 2 && strings.Count(parts[0], "(") <= strings.Count(parts[0], ")") && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
+	if len(parts) == 2 && !(opens(parts[0]) > 0 && opens(parts[1]) < 0) && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
 		left, right := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
 		l, r := artistSign(left, up, known), artistSign(guest.Split(right, 2)[0], up, known)
 		if r > l {
@@ -94,7 +97,10 @@ func Name(title, uploader string, known Artists) Guess {
 
 // likeVersion are names of songs that begin like a version, as "Piano Man" and
 // "Live Forever" do. "Live at the Park" and "Piano Cover" are none.
-var likeVersion = regexp.MustCompile(`(?i)^(long\s+live$|cover\s+me\b|piano\s+(man|song|in\s|on\s|and\s)|live\s+(forever|and\s|your\s|my\s|it\b|like\s|for\s+(the\s+moment|today|you|me)\b|a\s+(little|lie|life)\b|to\s+tell\b|in\s+the\s+moment|while\s|free\b|life\b|is\s|wire\b))`)
+var likeVersion = regexp.MustCompile(`(?i)^(long\s+live$|cover\s+me\b|piano\s+(man|song|in\s|on\s|and\s)|live\s+(forever|and\s|your\s|my\s|it\b|like\s|for\s|to\s|a\s+(little|lie|life)\b|in\s+the\s+moment|while\s|free\b|life\b|is\s|wire\b))`)
+
+// onAir are notes that begin like those names.
+var onAir = regexp.MustCompile(`(?i)^live\s+to\s+(air|tape|vinyl|dvd)\b|^live\s+for\s.*\b(radio|bbc|npr|kexp|tv|fm|sessions?)\b`)
 
 // barred reads "Artist | Song" like "Artist - Song", if the artist is who
 // uploaded it. Behind other names a bar mostly says something about the video.
@@ -113,7 +119,7 @@ func barred(title, uploader string) string {
 		}
 	}
 	song, _ = split(song)
-	if match.Fold(song) == "" || separator.MatchString(song) || match.IsNoise(song) || match.OnlyVersion(song) || match.IsVersion(song) && !likeVersion.MatchString(song) || junk.MatchString(song) || news.MatchString(song) {
+	if match.Fold(song) == "" || separator.MatchString(song) || match.IsNoise(song) || match.OnlyVersion(song) || match.IsVersion(song) && (!likeVersion.MatchString(song) || onAir.MatchString(song)) || junk.MatchString(song) || news.MatchString(song) {
 		return title
 	}
 	return s[0] + " - " + strings.Join(s[1:], " | ")

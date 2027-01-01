@@ -139,7 +139,7 @@ func Prepare(s Song) Prepared {
 	p.guests = guestsIn(s.Title)
 	p.film, p.year = filmIn(s.Title)
 	// "(With X)" is surely about a guest if X is one of the artists.
-	p.guests.with = p.guests.with && !slices.ContainsFunc(p.guests.names, func(n string) bool { return slices.Contains(p.pieces, n) })
+	p.guests.sure = slices.ContainsFunc(p.guests.names, func(n string) bool { return slices.Contains(p.pieces, n) })
 	return p
 }
 

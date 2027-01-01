@@ -10,7 +10,7 @@
     "Choose the folder both share on this plugin's page.",
     "Open Hymnarr and paste a link."
   ],
-  "whats_new": "The file of a playlist you stopped syncing now follows songs that were moved or replaced, and leaves out songs that are gone. 0.1.17 no longer mixes up songs with other guests, films or radio sessions. Update the helper container too.",
+  "whats_new": "If you stop syncing a playlist, its file now follows songs that were moved or replaced, and leaves out songs that are gone. 0.1.17 no longer mixes up songs with other guests, films or radio sessions. Update the helper container too.",
   "category": "Downloads",
   "developers": ["Y4JS0N"],
   "licence": "AGPL-3.0",
