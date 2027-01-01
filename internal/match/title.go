@@ -126,6 +126,10 @@ func onlyVersion(s string) bool {
 	return strings.Trim(Fold(around.ReplaceAllString(s, " ")), "0123456789") == ""
 }
 
+// OnlyVersion says whether a text names a version and no song, such as "Live" or
+// "Acoustic Version".
+func OnlyVersion(s string) bool { return onlyVersion(s) }
+
 func find(s string, among []version) []string {
 	var out []string
 	for _, v := range among {
@@ -351,7 +355,11 @@ func begins(long, short *parsed) bool {
 	}
 	if slices.Contains(long.ends, len(short.name)) {
 		// What the rest says may still name another recording.
-		for _, part := range strings.Split(after(long.called, len(short.words)), "\x00") {
+		words := 0 // "Bye-Bye Love" has fewer than "Bye Bye Love"
+		for n := 0; n < len(short.name); words++ {
+			n += len(long.words[words])
+		}
+		for _, part := range strings.Split(after(long.called, words), "\x00") {
 			if another.MatchString(trim(bare(part))) {
 				return false
 			}

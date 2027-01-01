@@ -11,9 +11,11 @@ var (
 	// invited is a guest in a title, up to the end of the bracket or part.
 	invited = regexp.MustCompile(`(?i)(?:(?:^|[\s(\[])(?:feat|ft|featuring)\b\.?|[(\[]\s*(?:duet\s+)?with\b)\s*([^()\[\]|]+)`)
 	// shown is what a video comes with, as in "(With Lyrics)".
-	shown = regexp.MustCompile(`(?i)\b(lyrics?|subtitles?|subs|letra|paroles|testo|vocals?|video|audio)\b`)
+	shown = regexp.MustCompile(`(?i)\b(lyrics?|subtitles?|subs?|letra|paroles|testo|vocals?|video|audio)\b`)
 	// behind is what may follow the guests without a bracket, as in "ft. SZA HD".
-	behind = regexp.MustCompile(`(?i)\s+(prod\b|hd\b|hq\b|4k\b|visuali[sz]er\b|official\b|live\b|#|["“„]).*$`)
+	behind = regexp.MustCompile(`(?i)\s+(prod\b|hd\b|hq\b|4k\b|visuali[sz]er\b|official\b|live\b|explicit\b|clean\b|m/?v\b|#|["“„]).*$`)
+	// pink finds an "i" written as "!", as in "P!nk".
+	pink = regexp.MustCompile(`(\pL)!(\pL)`)
 	// filmed is the film a song is from, if its name is quoted.
 	filmed = regexp.MustCompile(`(?i)\bfrom\s+[^"“”„«»()\[\]]{0,40}["“„«]([^"“”»]+)`)
 )
@@ -21,7 +23,7 @@ var (
 // guestsIn are the names of the guests a title speaks of.
 func guestsIn(title string) (out []string) {
 	for _, m := range invited.FindAllStringSubmatch(title, -1) {
-		who := dash.Split(m[1]+" ", 2)[0]
+		who := pink.ReplaceAllString(dash.Split(m[1]+" ", 2)[0], "${1}i$2")
 		if shown.MatchString(who) {
 			continue
 		}
@@ -36,7 +38,7 @@ func guestsIn(title string) (out []string) {
 
 func filmIn(title string) string {
 	if m := filmed.FindStringSubmatch(translate(title, anywhere, inNote)); m != nil {
-		return Fold(m[1])
+		return spellOne(m[1]).spelt // "Part II" is "Part 2"
 	}
 	return ""
 }
@@ -59,7 +61,8 @@ func (p *Prepared) otherGuests(q *Prepared) bool {
 // otherFilm says whether the titles name different films, as every film has its
 // "Main Theme". One film may have two names, so the same length clears it.
 func (p *Prepared) otherFilm(q *Prepared, off float64) bool {
-	return off > 2 && p.film != "" && q.film != "" && latin([]string{p.film}) == latin([]string{q.film}) && !alike(p.film, q.film)
+	return off > 2 && p.film != "" && q.film != "" && latin([]string{p.film}) == latin([]string{q.film}) &&
+		(digits(p.film) != digits(q.film) || !alike(p.film, q.film))
 }
 
 // alike says whether two names may be one, also when one is cut short.

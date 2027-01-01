@@ -58,6 +58,12 @@ func TestName(t *testing.T) {
 		// A bar like a dash.
 		{"Passenger | Let Her Go (Official Video)", "Passenger", "Passenger", "Let Her Go", true},
 		{"Two Door Cinema Club | What You Know | Live", "Two Door Cinema Club", "Two Door Cinema Club", "What You Know (Live)", true},
+		{"Passenger | Let Her Go (Acoustic)", "Passenger", "Passenger", "Let Her Go (Acoustic)", true},
+		{"Passenger | Let Her Go (Someone Remix)", "Passenger", "Passenger", "Let Her Go (Someone Remix)", true},
+		{"Passenger | Piano Man", "Passenger", "Passenger", "Piano Man", true},
+		{"Passenger | Live Forever (Official Video)", "Passenger", "Passenger", "Live Forever", true},
+		{"Passenger | Live at the Park", "Passenger", "Passenger", "Passenger (Live at the Park)", false},
+		{"Passenger | Acoustic Version", "Passenger", "Passenger", "Passenger (Acoustic Version)", false},
 		{"Passenger | Official Video", "Passenger", "Passenger", "Passenger", false},
 		{"Rivera | Marla", "Marla", "Marla", "Rivera", false},
 		// No artist in the title: never sure.
